@@ -69,6 +69,7 @@
         gates: [],
         portal: null,
         chordInput: [],
+        dualTargets: { aDone: false, bDone: false },
         activatedBells: [],
         collectedCrystals: 0,
         totalCrystals: 3,
@@ -203,6 +204,7 @@
 
       function restartLevel() {
         state.chordInput = [];
+        state.dualTargets = { aDone: false, bDone: false };
         state.activatedBells = [];
         state.collectedCrystals = 0;
         state.chordFeedback = { type: null, timer: 0 };
@@ -1070,7 +1072,9 @@
         ctx.fillText(`${state.activatedBells.length}/${state.bells.length}`, bellStatX + 8, 15);
 
         // Center: Target Chord & Activated Notes
-        const target = level.chord;
+        const target = state.selectedLevel === 2
+          ? (!state.dualTargets.aDone ? ['C5', 'G5'] : ['E5', 'G5'])
+          : level.chord;
         const slotW = 18;
         const gap = 3;
         const totalW = target.length * slotW + (target.length - 1) * gap;
@@ -1079,11 +1083,14 @@
         ctx.textAlign = 'center';
         ctx.font = 'bold 6px "Courier New", monospace';
         ctx.fillStyle = gateOpen ? '#6ee7b7' : '#b8a9cc';
-        ctx.fillText(
-          gateOpen ? 'GATE UNLOCKED! PROCEED' : 'STRIKE CHORD TO UNLOCK',
-          px(vw * 0.5),
-          2
-        );
+        const dualLabel = state.selectedLevel === 2
+          ? (state.dualTargets.bDone
+            ? 'BOTH GATES UNLOCKED!'
+            : !state.dualTargets.aDone
+              ? 'TARGET A (1/2): C5 - G5'
+              : 'TARGET B (2/2): E5 - G5')
+          : (gateOpen ? 'GATE UNLOCKED! PROCEED' : 'STRIKE CHORD TO UNLOCK');
+        ctx.fillText(dualLabel, px(vw * 0.5), 2);
 
         for (let i = 0; i < target.length; i++) {
           const sx = startX + i * (slotW + gap);
@@ -1347,27 +1354,31 @@
         ctx.drawImage(lightCanvas, 0, 0);
       }
 
+      function unlockSingleGate(gate) {
+        if (!gate.open) {
+          gate.open = true;
+          gate.waveTimer = 1.0;
+          const gx = gate.x + gate.w / 2;
+          const gy = gate.y + gate.h / 2;
+          for (let i = 0; i < 18; i++) {
+            const angle = (Math.PI * 2 * i) / 18;
+            const speed = 18 + Math.random() * 28;
+            state.bellParticles.push({
+              x: gx,
+              y: gy,
+              vx: Math.cos(angle) * speed,
+              vy: Math.sin(angle) * speed - 10,
+              life: 0.6 + Math.random() * 0.4,
+              maxLife: 1.0,
+              color: i % 2 === 0 ? '#6ee7b7' : '#ffd166'
+            });
+          }
+        }
+      }
+
       function unlockGates() {
         for (const gate of state.gates) {
-          if (!gate.open) {
-            gate.open = true;
-            gate.waveTimer = 1.0;
-            const gx = gate.x + gate.w / 2;
-            const gy = gate.y + gate.h / 2;
-            for (let i = 0; i < 18; i++) {
-              const angle = (Math.PI * 2 * i) / 18;
-              const speed = 18 + Math.random() * 28;
-              state.bellParticles.push({
-                x: gx,
-                y: gy,
-                vx: Math.cos(angle) * speed,
-                vy: Math.sin(angle) * speed - 10,
-                life: 0.6 + Math.random() * 0.4,
-                maxLife: 1.0,
-                color: i % 2 === 0 ? '#6ee7b7' : '#ffd166'
-              });
-            }
-          }
+          unlockSingleGate(gate);
         }
       }
 
@@ -1425,22 +1436,51 @@
         }
 
         // Harmonic chord check
-        const level = LEVELS.find(l => l.id === state.selectedLevel) || LEVELS[0];
-        const target = level.chord;
-        const nextIndex = state.chordInput.length;
+        if (state.selectedLevel === 2) {
+          const targetA = ['C5', 'G5'];
+          const targetB = ['E5', 'G5'];
+          const activeTarget = !state.dualTargets.aDone ? targetA : targetB;
+          const nextIndex = state.chordInput.length;
 
-        if (bell.note === target[nextIndex]) {
-          state.chordInput.push(bell.note);
-          if (state.chordInput.length === target.length) {
-            state.chordFeedback = { type: 'correct', timer: 1.8 };
+          if (bell.note === activeTarget[nextIndex]) {
+            state.chordInput.push(bell.note);
+            if (state.chordInput.length === activeTarget.length) {
+              state.chordInput = [];
+              if (!state.dualTargets.aDone) {
+                state.dualTargets.aDone = true;
+                state.chordFeedback = { type: 'correct', timer: 1.5 };
+                playChime(880, 0.22, 'triangle');
+                if (state.gates[0]) unlockSingleGate(state.gates[0]);
+              } else {
+                state.dualTargets.bDone = true;
+                state.chordFeedback = { type: 'correct', timer: 1.8 };
+                playChime(987.77, 0.24, 'triangle');
+                if (state.gates[1]) unlockSingleGate(state.gates[1]);
+              }
+            }
+          } else {
+            state.chordFeedback = { type: 'incorrect', timer: 1.2 };
             state.chordInput = [];
-            playChime(880, 0.22, 'triangle');
-            unlockGates();
+            playChime(170, 0.2, 'sawtooth');
           }
         } else {
-          state.chordFeedback = { type: 'incorrect', timer: 1.2 };
-          state.chordInput = [];
-          playChime(170, 0.2, 'sawtooth');
+          const level = LEVELS.find(l => l.id === state.selectedLevel) || LEVELS[0];
+          const target = level.chord;
+          const nextIndex = state.chordInput.length;
+
+          if (bell.note === target[nextIndex]) {
+            state.chordInput.push(bell.note);
+            if (state.chordInput.length === target.length) {
+              state.chordFeedback = { type: 'correct', timer: 1.8 };
+              state.chordInput = [];
+              playChime(880, 0.22, 'triangle');
+              unlockGates();
+            }
+          } else {
+            state.chordFeedback = { type: 'incorrect', timer: 1.2 };
+            state.chordInput = [];
+            playChime(170, 0.2, 'sawtooth');
+          }
         }
 
         // Spawn burst particles in the bell's color
