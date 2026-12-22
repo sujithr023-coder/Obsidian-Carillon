@@ -62,6 +62,8 @@
         mountains: [],
         bells: [],
         bellParticles: [],
+        chordInput: [],
+        chordFeedback: { type: null, timer: 0 },
         keys: {},
         player: {
           x: 60,
@@ -83,9 +85,9 @@
       };
 
       const LEVELS = [
-        { id: 1, name: 'I. BASALT TERRACE', desc: 'Awaken the outer quarry chimes' },
-        { id: 2, name: 'II. MAGMA FISSURE', desc: 'Resonate across the molten rift' },
-        { id: 3, name: 'III. CRYSTAL SPIRE', desc: 'Master the high obsidian bells' }
+        { id: 1, name: 'I. BASALT TERRACE', desc: 'Awaken the outer quarry chimes', chord: ['C5', 'E5'] },
+        { id: 2, name: 'II. MAGMA FISSURE', desc: 'Resonate across the molten rift', chord: ['C5', 'G5', 'E5'] },
+        { id: 3, name: 'III. CRYSTAL SPIRE', desc: 'Master the high obsidian bells', chord: ['G5', 'E5', 'C5', 'G5'] }
       ];
 
       // Lightweight Web Audio API synthesizer for menu chimes
@@ -271,6 +273,7 @@
         state.bells = [
           {
             id: 'cyan',
+            note: 'C5',
             name: 'VITRIC C5',
             x: px(vw * 0.17) - 6,
             y: px(vh * 0.52) - 18,
@@ -283,6 +286,7 @@
           },
           {
             id: 'violet',
+            note: 'E5',
             name: 'OBSIDIAN E5',
             x: px(vw * 0.50) - 6,
             y: px(vh * 0.62) - 18,
@@ -295,6 +299,7 @@
           },
           {
             id: 'amber',
+            note: 'G5',
             name: 'MAGMA G5',
             x: px(vw * 0.83) - 6,
             y: px(vh * 0.49) - 18,
@@ -359,6 +364,9 @@
 
         if (state.screen === 'playing') {
           updatePlayer(dt);
+          if (state.chordFeedback.timer > 0) {
+            state.chordFeedback.timer = Math.max(0, state.chordFeedback.timer - dt);
+          }
           for (const bell of state.bells) {
             if (bell.ringTimer > 0) {
               bell.ringTimer = Math.max(0, bell.ringTimer - dt);
@@ -833,6 +841,53 @@
         ctx.fillStyle = '#ffd180';
         ctx.fillText(level.name, 8, 8);
 
+        // Chord HUD (Target & Activated Notes)
+        const target = level.chord;
+        const slotW = 20;
+        const gap = 4;
+        const totalW = target.length * slotW + (target.length - 1) * gap;
+        const startX = px(vw * 0.5 - totalW / 2);
+        const startY = 8;
+
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 6px "Courier New", monospace';
+        ctx.fillStyle = '#b8a9cc';
+        ctx.fillText('TARGET CHORD', px(vw * 0.5), 2);
+
+        for (let i = 0; i < target.length; i++) {
+          const sx = startX + i * (slotW + gap);
+          const expectedNote = target[i];
+          const activatedNote = state.chordInput[i];
+          const bellObj = state.bells.find(b => b.note === expectedNote);
+          const slotColor = bellObj ? bellObj.color : '#dcd2ea';
+
+          ctx.fillStyle = activatedNote ? 'rgba(38, 28, 52, 0.92)' : 'rgba(14, 10, 22, 0.8)';
+          ctx.fillRect(sx, startY + 2, slotW, 12);
+
+          ctx.strokeStyle = activatedNote ? slotColor : '#47365e';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(sx + 0.5, startY + 2.5, slotW - 1, 11);
+
+          ctx.font = 'bold 7px "Courier New", monospace';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = activatedNote ? slotColor : 'rgba(220, 210, 234, 0.35)';
+          ctx.fillText(expectedNote, sx + slotW / 2, startY + 8);
+        }
+
+        // Visual feedback banner for correct / incorrect chord
+        if (state.chordFeedback.timer > 0) {
+          const isCorrect = state.chordFeedback.type === 'correct';
+          ctx.font = 'bold 9px "Courier New", monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'top';
+          ctx.fillStyle = isCorrect ? '#6ee7b7' : '#ff6b6b';
+          ctx.fillText(
+            isCorrect ? 'HARMONY ACHIEVED!' : 'DISCORDANT! TRY AGAIN',
+            px(vw * 0.5),
+            startY + 18
+          );
+        }
+
         state.buttons = [
           {
             id: 'menu_btn',
@@ -884,6 +939,24 @@
       function strikeBell(bell) {
         bell.ringTimer = 1.0;
         playBellTone(bell.freq);
+
+        // Harmonic chord check
+        const level = LEVELS.find(l => l.id === state.selectedLevel) || LEVELS[0];
+        const target = level.chord;
+        const nextIndex = state.chordInput.length;
+
+        if (bell.note === target[nextIndex]) {
+          state.chordInput.push(bell.note);
+          if (state.chordInput.length === target.length) {
+            state.chordFeedback = { type: 'correct', timer: 1.8 };
+            state.chordInput = [];
+            playChime(880, 0.22, 'triangle');
+          }
+        } else {
+          state.chordFeedback = { type: 'incorrect', timer: 1.2 };
+          state.chordInput = [];
+          playChime(170, 0.2, 'sawtooth');
+        }
 
         // Spawn burst particles in the bell's color
         const cx = bell.x + bell.w / 2;
