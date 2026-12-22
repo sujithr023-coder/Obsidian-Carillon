@@ -15,8 +15,8 @@
       width: 100%;
       height: 100%;
       overflow: hidden;
-      background-color: #07060a;
-      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background-color: #07050a;
+      font-family: 'Courier New', Courier, monospace;
       user-select: none;
     }
 
@@ -24,7 +24,9 @@
       display: block;
       width: 100vw;
       height: 100vh;
-      background: #07060a;
+      background: #07050a;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
     }
   </style>
 </head>
@@ -36,51 +38,156 @@
       const canvas = document.getElementById('gameCanvas');
       const ctx = canvas.getContext('2d');
 
+      // Pixel-art virtual resolution (scales crisply to any screen)
+      const PIXEL_SCALE = 3;
+
       const state = {
         width: 0,
         height: 0,
-        dpr: 1,
+        vw: 0,
+        vh: 0,
         time: 0,
         lastTimestamp: 0,
         embers: [],
-        pillars: []
+        ash: [],
+        platforms: [],
+        crystals: [],
+        lavaCracks: [],
+        mountains: []
       };
 
+      function px(n) {
+        return Math.round(n);
+      }
+
       function resize() {
-        state.dpr = Math.min(window.devicePixelRatio || 1, 2);
         state.width = window.innerWidth;
         state.height = window.innerHeight;
+        state.vw = Math.max(320, Math.floor(state.width / PIXEL_SCALE));
+        state.vh = Math.max(180, Math.floor(state.height / PIXEL_SCALE));
 
-        canvas.width = Math.floor(state.width * state.dpr);
-        canvas.height = Math.floor(state.height * state.dpr);
-        ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+        canvas.width = state.vw;
+        canvas.height = state.vh;
+        ctx.imageSmoothingEnabled = false;
 
-        generateQuarryPillars();
+        buildQuarryScene();
       }
 
-      function generateQuarryPillars() {
-        state.pillars = [];
-        const count = Math.max(8, Math.floor(state.width / 140));
-        for (let i = 0; i < count; i++) {
-          const x = (i / count) * state.width + (Math.sin(i * 12.9898) * 35);
-          const w = 48 + ((i * 37) % 64);
-          const h = state.height * (0.22 + ((i * 53) % 35) / 100);
-          const slant = ((i % 2 === 0 ? 1 : -1) * (10 + (i * 13) % 18));
-          state.pillars.push({ x, w, h, slant });
-        }
+      function buildQuarryScene() {
+        const { vw, vh } = state;
+        const floorY = vh - 26;
+
+        // 1. Distant volcanic mountains (2 layers)
+        state.mountains = [
+          {
+            color: '#120d1a',
+            rimColor: '#261830',
+            points: [
+              [0, floorY],
+              [0, vh * 0.48],
+              [vw * 0.14, vh * 0.34],
+              [vw * 0.28, vh * 0.44],
+              [vw * 0.46, vh * 0.25], // Main volcano peak
+              [vw * 0.54, vh * 0.25], // Caldera flat top
+              [vw * 0.70, vh * 0.42],
+              [vw * 0.86, vh * 0.31],
+              [vw, vh * 0.46],
+              [vw, floorY]
+            ],
+            calderaX: vw * 0.5,
+            calderaY: vh * 0.25
+          },
+          {
+            color: '#1a1224',
+            rimColor: '#322040',
+            points: [
+              [0, floorY],
+              [0, vh * 0.60],
+              [vw * 0.18, vh * 0.50],
+              [vw * 0.35, vh * 0.58],
+              [vw * 0.58, vh * 0.46],
+              [vw * 0.78, vh * 0.56],
+              [vw, vh * 0.49],
+              [vw, floorY]
+            ]
+          }
+        ];
+
+        // 2. Dark obsidian platforms (tiered quarry ledges)
+        state.platforms = [
+          // Main quarry floor
+          { x: 0, y: floorY, w: vw, h: 26, isFloor: true },
+          // Left stepped obsidian ledge
+          { x: px(vw * 0.06), y: px(vh * 0.68), w: px(vw * 0.22), h: 12 },
+          { x: px(vw * 0.10), y: px(vh * 0.52), w: px(vw * 0.14), h: 10 },
+          // Center-elevated carillon dais
+          { x: px(vw * 0.36), y: px(vh * 0.62), w: px(vw * 0.28), h: 14 },
+          // Right stepped obsidian ledges
+          { x: px(vw * 0.72), y: px(vh * 0.66), w: px(vw * 0.22), h: 12 },
+          { x: px(vw * 0.76), y: px(vh * 0.49), w: px(vw * 0.15), h: 10 }
+        ];
+
+        // 3. Glowing orange lava cracks on the floor & platforms
+        state.lavaCracks = [
+          [
+            [px(vw * 0.08), floorY + 3],
+            [px(vw * 0.13), floorY + 9],
+            [px(vw * 0.19), floorY + 7],
+            [px(vw * 0.24), floorY + 15]
+          ],
+          [
+            [px(vw * 0.41), floorY + 2],
+            [px(vw * 0.46), floorY + 11],
+            [px(vw * 0.53), floorY + 8],
+            [px(vw * 0.58), floorY + 18]
+          ],
+          [
+            [px(vw * 0.74), floorY + 4],
+            [px(vw * 0.80), floorY + 10],
+            [px(vw * 0.86), floorY + 6],
+            [px(vw * 0.92), floorY + 14]
+          ],
+          // Crack on center dais
+          [
+            [px(vw * 0.43), px(vh * 0.62) + 3],
+            [px(vw * 0.48), px(vh * 0.62) + 8],
+            [px(vw * 0.54), px(vh * 0.62) + 6]
+          ]
+        ];
+
+        // 4. Crystal formations
+        state.crystals = [
+          { x: px(vw * 0.12), y: px(vh * 0.52), h: 18, w: 6, color: '#64d2ff', shade: '#2a6f97' },
+          { x: px(vw * 0.15), y: px(vh * 0.52), h: 12, w: 5, color: '#9bf6ff', shade: '#3a86ff' },
+          { x: px(vw * 0.38), y: px(vh * 0.62), h: 20, w: 7, color: '#c77dff', shade: '#5a189a' },
+          { x: px(vw * 0.61), y: px(vh * 0.62), h: 16, w: 6, color: '#c77dff', shade: '#5a189a' },
+          { x: px(vw * 0.81), y: px(vh * 0.49), h: 22, w: 7, color: '#ff9e00', shade: '#9d4edd' },
+          { x: px(vw * 0.84), y: px(vh * 0.49), h: 14, w: 5, color: '#ffd166', shade: '#c77dff' },
+          { x: px(vw * 0.29), y: floorY, h: 15, w: 6, color: '#64d2ff', shade: '#2a6f97' },
+          { x: px(vw * 0.69), y: floorY, h: 17, w: 6, color: '#c77dff', shade: '#5a189a' }
+        ];
       }
 
-      function initEmbers() {
+      function initParticles() {
         state.embers = [];
-        const emberCount = 55;
-        for (let i = 0; i < emberCount; i++) {
+        for (let i = 0; i < 45; i++) {
           state.embers.push({
-            x: Math.random() * state.width,
-            y: Math.random() * state.height,
-            radius: 1 + Math.random() * 2.2,
-            speedY: 12 + Math.random() * 28,
-            drift: (Math.random() - 0.5) * 18,
-            alpha: 0.25 + Math.random() * 0.6,
+            x: Math.random() * state.vw,
+            y: Math.random() * state.vh,
+            speedY: 10 + Math.random() * 18,
+            drift: (Math.random() - 0.5) * 10,
+            size: Math.random() > 0.7 ? 2 : 1,
+            phase: Math.random() * Math.PI * 2
+          });
+        }
+
+        state.ash = [];
+        for (let i = 0; i < 30; i++) {
+          state.ash.push({
+            x: Math.random() * state.vw,
+            y: Math.random() * state.vh,
+            speedY: 4 + Math.random() * 7,
+            drift: 4 + Math.random() * 6,
             phase: Math.random() * Math.PI * 2
           });
         }
@@ -89,115 +196,193 @@
       function update(dt) {
         state.time += dt;
 
-        for (const ember of state.embers) {
-          ember.y -= ember.speedY * dt;
-          ember.x += (ember.drift + Math.sin(state.time * 1.5 + ember.phase) * 10) * dt;
-
-          if (ember.y < -10) {
-            ember.y = state.height + 10;
-            ember.x = Math.random() * state.width;
+        for (const e of state.embers) {
+          e.y -= e.speedY * dt;
+          e.x += (e.drift + Math.sin(state.time * 2 + e.phase) * 5) * dt;
+          if (e.y < -4) {
+            e.y = state.vh + 2;
+            e.x = Math.random() * state.vw;
           }
-          if (ember.x < -10) ember.x = state.width + 10;
-          if (ember.x > state.width + 10) ember.x = -10;
+          if (e.x < 0) e.x = state.vw;
+          if (e.x > state.vw) e.x = 0;
+        }
+
+        for (const a of state.ash) {
+          a.y += a.speedY * dt;
+          a.x += (a.drift + Math.cos(state.time * 1.2 + a.phase) * 3) * dt;
+          if (a.y > state.vh + 2) {
+            a.y = -2;
+            a.x = Math.random() * state.vw;
+          }
+          if (a.x > state.vw) a.x = 0;
         }
       }
 
-      function drawBackground() {
-        const { width, height, time } = state;
+      function drawSky() {
+        const { vw, vh, time } = state;
+        const bands = [
+          { y: 0, h: vh * 0.25, color: '#07050a' },
+          { y: vh * 0.25, h: vh * 0.22, color: '#100a18' },
+          { y: vh * 0.47, h: vh * 0.22, color: '#190e20' },
+          { y: vh * 0.69, h: vh * 0.31, color: '#261118' }
+        ];
+        for (const b of bands) {
+          ctx.fillStyle = b.color;
+          ctx.fillRect(0, px(b.y), vw, px(b.h) + 1);
+        }
 
-        // Deep volcanic obsidian sky gradient
-        const bgGrad = ctx.createLinearGradient(0, 0, 0, height);
-        bgGrad.addColorStop(0, '#050408');
-        bgGrad.addColorStop(0.55, '#0c0912');
-        bgGrad.addColorStop(1, '#1a0c0a');
-        ctx.fillStyle = bgGrad;
-        ctx.fillRect(0, 0, width, height);
-
-        // Subtle magma glow from the quarry floor
-        const pulse = 0.85 + Math.sin(time * 1.4) * 0.15;
-        const glowGrad = ctx.createRadialGradient(
-          width * 0.5,
-          height * 1.05,
-          20,
-          width * 0.5,
-          height * 0.95,
-          Math.max(width, height) * 0.65
-        );
-        glowGrad.addColorStop(0, `rgba(255, 94, 26, ${0.22 * pulse})`);
-        glowGrad.addColorStop(0.45, `rgba(140, 28, 18, ${0.1 * pulse})`);
-        glowGrad.addColorStop(1, 'rgba(7, 6, 10, 0)');
-        ctx.fillStyle = glowGrad;
-        ctx.fillRect(0, 0, width, height);
+        // Subtle volcanic haze glow near horizon
+        const pulse = 0.75 + Math.sin(time * 1.8) * 0.25;
+        ctx.fillStyle = `rgba(255, 90, 24, ${0.1 * pulse})`;
+        ctx.fillRect(0, px(vh * 0.62), vw, px(vh * 0.38));
       }
 
-      function drawQuarrySilhouettes() {
-        const { height } = state;
-
-        for (const p of state.pillars) {
+      function drawMountains() {
+        const { time } = state;
+        for (const m of state.mountains) {
+          ctx.fillStyle = m.color;
           ctx.beginPath();
-          ctx.moveTo(p.x, height);
-          ctx.lineTo(p.x + p.slant, height - p.h);
-          ctx.lineTo(p.x + p.w + p.slant * 0.6, height - p.h * 0.92);
-          ctx.lineTo(p.x + p.w, height);
+          m.points.forEach(([x, y], idx) => {
+            if (idx === 0) ctx.moveTo(px(x), px(y));
+            else ctx.lineTo(px(x), px(y));
+          });
           ctx.closePath();
-
-          const shardGrad = ctx.createLinearGradient(p.x, height - p.h, p.x + p.w, height);
-          shardGrad.addColorStop(0, '#16131f');
-          shardGrad.addColorStop(1, '#08070c');
-          ctx.fillStyle = shardGrad;
           ctx.fill();
 
-          // Glossy volcanic glass edge highlight
-          ctx.strokeStyle = 'rgba(130, 145, 190, 0.14)';
+          // Pixel rim highlight
+          ctx.strokeStyle = m.rimColor;
           ctx.lineWidth = 1;
+          ctx.stroke();
+
+          // Caldera glow on main volcano
+          if (m.calderaX !== undefined) {
+            const glow = 0.65 + Math.sin(time * 2.4) * 0.35;
+            ctx.fillStyle = `rgba(255, 110, 30, ${0.45 * glow})`;
+            ctx.fillRect(px(m.calderaX - 10), px(m.calderaY - 3), 20, 3);
+            ctx.fillStyle = `rgba(255, 200, 90, ${0.6 * glow})`;
+            ctx.fillRect(px(m.calderaX - 5), px(m.calderaY - 1), 10, 1);
+          }
+        }
+      }
+
+      function drawPlatforms() {
+        for (const p of state.platforms) {
+          // Base obsidian body
+          ctx.fillStyle = '#14111c';
+          ctx.fillRect(p.x, p.y, p.w, p.h);
+
+          // Darker lower bevel
+          ctx.fillStyle = '#0b0910';
+          ctx.fillRect(p.x, p.y + p.h - 3, p.w, 3);
+
+          // Crisp volcanic glass top edge
+          ctx.fillStyle = '#362e4a';
+          ctx.fillRect(p.x, p.y, p.w, 2);
+
+          // Specular pixel glints along the edge
+          ctx.fillStyle = '#6c5f8d';
+          for (let gx = p.x + 4; gx < p.x + p.w - 6; gx += 14) {
+            ctx.fillRect(gx, p.y, 4, 1);
+          }
+        }
+      }
+
+      function drawLavaCracks() {
+        const pulse = 0.7 + Math.sin(state.time * 3.2) * 0.3;
+
+        for (const crack of state.lavaCracks) {
+          // Outer heat glow
+          ctx.strokeStyle = `rgba(255, 72, 16, ${0.45 * pulse})`;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          crack.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+          ctx.stroke();
+
+          // Bright magma core
+          ctx.strokeStyle = `rgba(255, 195, 64, ${0.9 * pulse})`;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          crack.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
           ctx.stroke();
         }
       }
 
-      function drawEmbers() {
-        for (const ember of state.embers) {
-          const flicker = 0.6 + 0.4 * Math.sin(state.time * 4 + ember.phase);
+      function drawCrystals() {
+        for (const c of state.crystals) {
+          const halfW = Math.floor(c.w / 2);
+
+          // Left lit facet
+          ctx.fillStyle = c.color;
           ctx.beginPath();
-          ctx.arc(ember.x, ember.y, ember.radius, 0, Math.PI * 2);
-          ctx.fillStyle = `rgba(255, 128, 48, ${ember.alpha * flicker})`;
+          ctx.moveTo(c.x, c.y - c.h);
+          ctx.lineTo(c.x - halfW, c.y - 4);
+          ctx.lineTo(c.x - halfW, c.y);
+          ctx.lineTo(c.x, c.y);
+          ctx.closePath();
           ctx.fill();
+
+          // Right shaded facet
+          ctx.fillStyle = c.shade;
+          ctx.beginPath();
+          ctx.moveTo(c.x, c.y - c.h);
+          ctx.lineTo(c.x + halfW, c.y - 4);
+          ctx.lineTo(c.x + halfW, c.y);
+          ctx.lineTo(c.x, c.y);
+          ctx.closePath();
+          ctx.fill();
+
+          // Pixel tip glint
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(c.x - 1, c.y - c.h + 1, 1, 2);
         }
       }
 
-      function drawTitleOverlay() {
-        const { width, height, time } = state;
-        const centerX = width * 0.5;
-        const centerY = height * 0.45;
+      function drawParticles() {
+        // Drifting ash
+        ctx.fillStyle = 'rgba(175, 165, 190, 0.35)';
+        for (const a of state.ash) {
+          ctx.fillRect(px(a.x), px(a.y), 1, 1);
+        }
 
+        // Rising embers
+        for (const e of state.embers) {
+          const flicker = Math.sin(state.time * 6 + e.phase) > 0 ? '#ffbe44' : '#ff6a1a';
+          ctx.fillStyle = flicker;
+          ctx.fillRect(px(e.x), px(e.y), e.size, e.size);
+        }
+      }
+
+      function drawTitle() {
+        const { vw, vh, time } = state;
         ctx.save();
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
 
-        ctx.font = '600 44px "Segoe UI", system-ui, sans-serif';
-        ctx.letterSpacing = '6px';
-        ctx.fillStyle = '#e8e4f0';
-        ctx.shadowColor = 'rgba(255, 102, 34, 0.35)';
-        ctx.shadowBlur = 18;
-        ctx.fillText('OBSIDIAN CARILLON', centerX, centerY);
+        ctx.font = 'bold 16px "Courier New", monospace';
+        ctx.fillStyle = '#120a18';
+        ctx.fillText('OBSIDIAN CARILLON', px(vw * 0.5) + 1, px(vh * 0.16) + 1);
 
-        ctx.shadowBlur = 0;
-        ctx.font = '400 14px "Segoe UI", system-ui, sans-serif';
-        ctx.fillStyle = `rgba(210, 195, 220, ${0.55 + Math.sin(time * 2) * 0.15})`;
-        ctx.fillText('VOLCANIC GLASS QUARRY', centerX, centerY + 42);
+        ctx.fillStyle = '#f2e9ff';
+        ctx.fillText('OBSIDIAN CARILLON', px(vw * 0.5), px(vh * 0.16));
+
+        ctx.font = '8px "Courier New", monospace';
+        ctx.fillStyle = `rgba(255, 175, 95, ${0.65 + Math.sin(time * 2.5) * 0.25})`;
+        ctx.fillText('VOLCANIC GLASS QUARRY', px(vw * 0.5), px(vh * 0.16) + 13);
         ctx.restore();
       }
 
       function render() {
-        drawBackground();
-        drawQuarrySilhouettes();
-        drawEmbers();
-        drawTitleOverlay();
+        drawSky();
+        drawMountains();
+        drawPlatforms();
+        drawLavaCracks();
+        drawCrystals();
+        drawParticles();
+        drawTitle();
       }
 
       function gameLoop(timestamp) {
-        if (!state.lastTimestamp) {
-          state.lastTimestamp = timestamp;
-        }
+        if (!state.lastTimestamp) state.lastTimestamp = timestamp;
         const dt = Math.min((timestamp - state.lastTimestamp) / 1000, 0.1);
         state.lastTimestamp = timestamp;
 
@@ -209,7 +394,7 @@
 
       window.addEventListener('resize', resize);
       resize();
-      initEmbers();
+      initParticles();
       requestAnimationFrame(gameLoop);
     })();
   </script>
