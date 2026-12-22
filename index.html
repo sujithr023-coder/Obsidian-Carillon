@@ -38,7 +38,6 @@
       const canvas = document.getElementById('gameCanvas');
       const ctx = canvas.getContext('2d');
 
-      // Pixel-art virtual resolution (scales crisply to any screen)
       const PIXEL_SCALE = 3;
 
       const state = {
@@ -48,6 +47,13 @@
         vh: 0,
         time: 0,
         lastTimestamp: 0,
+        screen: 'menu', // 'menu' | 'levels' | 'instructions' | 'playing'
+        soundEnabled: true,
+        selectedLevel: 1,
+        mouseX: -1,
+        mouseY: -1,
+        hoveredButtonId: null,
+        buttons: [],
         embers: [],
         ash: [],
         platforms: [],
@@ -55,6 +61,38 @@
         lavaCracks: [],
         mountains: []
       };
+
+      const LEVELS = [
+        { id: 1, name: 'I. BASALT TERRACE', desc: 'Awaken the outer quarry chimes' },
+        { id: 2, name: 'II. MAGMA FISSURE', desc: 'Resonate across the molten rift' },
+        { id: 3, name: 'III. CRYSTAL SPIRE', desc: 'Master the high obsidian bells' }
+      ];
+
+      // Lightweight Web Audio API synthesizer for menu chimes
+      let audioCtx = null;
+      function playChime(freq = 520, duration = 0.12, type = 'sine') {
+        if (!state.soundEnabled) return;
+        try {
+          if (!audioCtx) {
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          }
+          if (audioCtx.state === 'suspended') {
+            audioCtx.resume();
+          }
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+          gain.gain.setValueAtTime(0.08, audioCtx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start();
+          osc.stop(audioCtx.currentTime + duration);
+        } catch (_) {
+          // Ignore audio errors if blocked by browser policy
+        }
+      }
 
       function px(n) {
         return Math.round(n);
@@ -77,7 +115,6 @@
         const { vw, vh } = state;
         const floorY = vh - 26;
 
-        // 1. Distant volcanic mountains (2 layers)
         state.mountains = [
           {
             color: '#120d1a',
@@ -87,8 +124,8 @@
               [0, vh * 0.48],
               [vw * 0.14, vh * 0.34],
               [vw * 0.28, vh * 0.44],
-              [vw * 0.46, vh * 0.25], // Main volcano peak
-              [vw * 0.54, vh * 0.25], // Caldera flat top
+              [vw * 0.46, vh * 0.25],
+              [vw * 0.54, vh * 0.25],
               [vw * 0.70, vh * 0.42],
               [vw * 0.86, vh * 0.31],
               [vw, vh * 0.46],
@@ -113,21 +150,15 @@
           }
         ];
 
-        // 2. Dark obsidian platforms (tiered quarry ledges)
         state.platforms = [
-          // Main quarry floor
           { x: 0, y: floorY, w: vw, h: 26, isFloor: true },
-          // Left stepped obsidian ledge
           { x: px(vw * 0.06), y: px(vh * 0.68), w: px(vw * 0.22), h: 12 },
           { x: px(vw * 0.10), y: px(vh * 0.52), w: px(vw * 0.14), h: 10 },
-          // Center-elevated carillon dais
           { x: px(vw * 0.36), y: px(vh * 0.62), w: px(vw * 0.28), h: 14 },
-          // Right stepped obsidian ledges
           { x: px(vw * 0.72), y: px(vh * 0.66), w: px(vw * 0.22), h: 12 },
           { x: px(vw * 0.76), y: px(vh * 0.49), w: px(vw * 0.15), h: 10 }
         ];
 
-        // 3. Glowing orange lava cracks on the floor & platforms
         state.lavaCracks = [
           [
             [px(vw * 0.08), floorY + 3],
@@ -147,7 +178,6 @@
             [px(vw * 0.86), floorY + 6],
             [px(vw * 0.92), floorY + 14]
           ],
-          // Crack on center dais
           [
             [px(vw * 0.43), px(vh * 0.62) + 3],
             [px(vw * 0.48), px(vh * 0.62) + 8],
@@ -155,7 +185,6 @@
           ]
         ];
 
-        // 4. Crystal formations
         state.crystals = [
           { x: px(vw * 0.12), y: px(vh * 0.52), h: 18, w: 6, color: '#64d2ff', shade: '#2a6f97' },
           { x: px(vw * 0.15), y: px(vh * 0.52), h: 12, w: 5, color: '#9bf6ff', shade: '#3a86ff' },
@@ -231,7 +260,6 @@
           ctx.fillRect(0, px(b.y), vw, px(b.h) + 1);
         }
 
-        // Subtle volcanic haze glow near horizon
         const pulse = 0.75 + Math.sin(time * 1.8) * 0.25;
         ctx.fillStyle = `rgba(255, 90, 24, ${0.1 * pulse})`;
         ctx.fillRect(0, px(vh * 0.62), vw, px(vh * 0.38));
@@ -249,12 +277,10 @@
           ctx.closePath();
           ctx.fill();
 
-          // Pixel rim highlight
           ctx.strokeStyle = m.rimColor;
           ctx.lineWidth = 1;
           ctx.stroke();
 
-          // Caldera glow on main volcano
           if (m.calderaX !== undefined) {
             const glow = 0.65 + Math.sin(time * 2.4) * 0.35;
             ctx.fillStyle = `rgba(255, 110, 30, ${0.45 * glow})`;
@@ -267,19 +293,15 @@
 
       function drawPlatforms() {
         for (const p of state.platforms) {
-          // Base obsidian body
           ctx.fillStyle = '#14111c';
           ctx.fillRect(p.x, p.y, p.w, p.h);
 
-          // Darker lower bevel
           ctx.fillStyle = '#0b0910';
           ctx.fillRect(p.x, p.y + p.h - 3, p.w, 3);
 
-          // Crisp volcanic glass top edge
           ctx.fillStyle = '#362e4a';
           ctx.fillRect(p.x, p.y, p.w, 2);
 
-          // Specular pixel glints along the edge
           ctx.fillStyle = '#6c5f8d';
           for (let gx = p.x + 4; gx < p.x + p.w - 6; gx += 14) {
             ctx.fillRect(gx, p.y, 4, 1);
@@ -291,14 +313,12 @@
         const pulse = 0.7 + Math.sin(state.time * 3.2) * 0.3;
 
         for (const crack of state.lavaCracks) {
-          // Outer heat glow
           ctx.strokeStyle = `rgba(255, 72, 16, ${0.45 * pulse})`;
           ctx.lineWidth = 3;
           ctx.beginPath();
           crack.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
           ctx.stroke();
 
-          // Bright magma core
           ctx.strokeStyle = `rgba(255, 195, 64, ${0.9 * pulse})`;
           ctx.lineWidth = 1;
           ctx.beginPath();
@@ -311,7 +331,6 @@
         for (const c of state.crystals) {
           const halfW = Math.floor(c.w / 2);
 
-          // Left lit facet
           ctx.fillStyle = c.color;
           ctx.beginPath();
           ctx.moveTo(c.x, c.y - c.h);
@@ -321,7 +340,6 @@
           ctx.closePath();
           ctx.fill();
 
-          // Right shaded facet
           ctx.fillStyle = c.shade;
           ctx.beginPath();
           ctx.moveTo(c.x, c.y - c.h);
@@ -331,20 +349,17 @@
           ctx.closePath();
           ctx.fill();
 
-          // Pixel tip glint
           ctx.fillStyle = '#ffffff';
           ctx.fillRect(c.x - 1, c.y - c.h + 1, 1, 2);
         }
       }
 
       function drawParticles() {
-        // Drifting ash
         ctx.fillStyle = 'rgba(175, 165, 190, 0.35)';
         for (const a of state.ash) {
           ctx.fillRect(px(a.x), px(a.y), 1, 1);
         }
 
-        // Rising embers
         for (const e of state.embers) {
           const flicker = Math.sin(state.time * 6 + e.phase) > 0 ? '#ffbe44' : '#ff6a1a';
           ctx.fillStyle = flicker;
@@ -352,23 +367,259 @@
         }
       }
 
-      function drawTitle() {
+      function drawButton(btn) {
+        const isHovered = state.hoveredButtonId === btn.id;
+        const glow = isHovered ? 0.9 + Math.sin(state.time * 8) * 0.1 : 0;
+
+        ctx.fillStyle = isHovered ? 'rgba(42, 22, 48, 0.94)' : 'rgba(16, 11, 24, 0.86)';
+        ctx.fillRect(btn.x, btn.y, btn.w, btn.h);
+
+        ctx.strokeStyle = isHovered ? `rgba(255, 168, 64, ${glow})` : '#47365e';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(btn.x + 0.5, btn.y + 0.5, btn.w - 1, btn.h - 1);
+
+        if (isHovered) {
+          ctx.fillStyle = '#ff9e2c';
+          ctx.fillRect(btn.x + 3, btn.y + 4, 2, btn.h - 8);
+        }
+
+        ctx.font = 'bold 9px "Courier New", monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = isHovered ? '#ffdca8' : '#dcd2ea';
+        ctx.fillText(btn.label, px(btn.x + btn.w / 2), px(btn.y + btn.h / 2) + 1);
+      }
+
+      function drawAnimatedTitle() {
         const { vw, vh, time } = state;
+        const cx = px(vw * 0.5);
+        const cy = px(vh * 0.18);
+        const glowPulse = 0.65 + Math.sin(time * 3) * 0.35;
+
         ctx.save();
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
 
-        ctx.font = 'bold 16px "Courier New", monospace';
-        ctx.fillStyle = '#120a18';
-        ctx.fillText('OBSIDIAN CARILLON', px(vw * 0.5) + 1, px(vh * 0.16) + 1);
+        // Outer animated magma glow
+        ctx.font = 'bold 18px "Courier New", monospace';
+        ctx.fillStyle = `rgba(255, 102, 28, ${0.42 * glowPulse})`;
+        ctx.fillText('OBSIDIAN CARILLON', cx - 1, cy);
+        ctx.fillText('OBSIDIAN CARILLON', cx + 1, cy);
+        ctx.fillText('OBSIDIAN CARILLON', cx, cy - 1);
+        ctx.fillText('OBSIDIAN CARILLON', cx, cy + 1);
 
-        ctx.fillStyle = '#f2e9ff';
-        ctx.fillText('OBSIDIAN CARILLON', px(vw * 0.5), px(vh * 0.16));
+        // Crisp foreground text
+        ctx.fillStyle = '#f8f0ff';
+        ctx.fillText('OBSIDIAN CARILLON', cx, cy);
 
-        ctx.font = '8px "Courier New", monospace';
-        ctx.fillStyle = `rgba(255, 175, 95, ${0.65 + Math.sin(time * 2.5) * 0.25})`;
-        ctx.fillText('VOLCANIC GLASS QUARRY', px(vw * 0.5), px(vh * 0.16) + 13);
+        ctx.font = '7px "Courier New", monospace';
+        ctx.fillStyle = `rgba(255, 185, 105, ${0.65 + Math.sin(time * 2.2) * 0.25})`;
+        ctx.fillText('VOLCANIC GLASS QUARRY', cx, cy + 14);
         ctx.restore();
+      }
+
+      function drawMenu() {
+        const { vw, vh } = state;
+        drawAnimatedTitle();
+
+        const btnW = 128;
+        const btnH = 18;
+        const startX = px(vw * 0.5 - btnW / 2);
+        const startY = px(vh * 0.36);
+        const gap = 22;
+
+        state.buttons = [
+          {
+            id: 'play',
+            label: 'PLAY GAME',
+            x: startX,
+            y: startY,
+            w: btnW,
+            h: btnH,
+            onClick: () => {
+              playChime(660, 0.16, 'triangle');
+              state.screen = 'playing';
+            }
+          },
+          {
+            id: 'levels',
+            label: 'LEVEL SELECTION',
+            x: startX,
+            y: startY + gap,
+            w: btnW,
+            h: btnH,
+            onClick: () => {
+              playChime(540, 0.12, 'sine');
+              state.screen = 'levels';
+            }
+          },
+          {
+            id: 'instructions',
+            label: 'INSTRUCTIONS',
+            x: startX,
+            y: startY + gap * 2,
+            w: btnW,
+            h: btnH,
+            onClick: () => {
+              playChime(480, 0.12, 'sine');
+              state.screen = 'instructions';
+            }
+          },
+          {
+            id: 'sound',
+            label: `SOUND: ${state.soundEnabled ? 'ON' : 'OFF'}`,
+            x: startX,
+            y: startY + gap * 3,
+            w: btnW,
+            h: btnH,
+            onClick: () => {
+              state.soundEnabled = !state.soundEnabled;
+              if (state.soundEnabled) playChime(720, 0.12, 'sine');
+            }
+          }
+        ];
+
+        for (const btn of state.buttons) {
+          drawButton(btn);
+        }
+      }
+
+      function drawLevelSelect() {
+        const { vw, vh } = state;
+        const panelW = 210;
+        const panelH = 128;
+        const panelX = px(vw * 0.5 - panelW / 2);
+        const panelY = px(vh * 0.20);
+
+        ctx.fillStyle = 'rgba(12, 8, 20, 0.9)';
+        ctx.fillRect(panelX, panelY, panelW, panelH);
+        ctx.strokeStyle = '#5c427a';
+        ctx.strokeRect(panelX + 0.5, panelY + 0.5, panelW - 1, panelH - 1);
+
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = 'bold 10px "Courier New", monospace';
+        ctx.fillStyle = '#ffd180';
+        ctx.fillText('LEVEL SELECTION', px(vw * 0.5), panelY + 12);
+
+        state.buttons = [];
+        LEVELS.forEach((lvl, idx) => {
+          const bx = panelX + 14;
+          const by = panelY + 24 + idx * 24;
+          const bw = panelW - 28;
+          const bh = 20;
+          state.buttons.push({
+            id: `lvl_${lvl.id}`,
+            label: `${lvl.name}${state.selectedLevel === lvl.id ? ' *' : ''}`,
+            x: bx,
+            y: by,
+            w: bw,
+            h: bh,
+            onClick: () => {
+              state.selectedLevel = lvl.id;
+              playChime(580 + idx * 90, 0.14, 'triangle');
+              state.screen = 'playing';
+            }
+          });
+        });
+
+        state.buttons.push({
+          id: 'back_levels',
+          label: 'BACK',
+          x: px(vw * 0.5 - 40),
+          y: panelY + panelH - 22,
+          w: 80,
+          h: 16,
+          onClick: () => {
+            playChime(400, 0.1, 'sine');
+            state.screen = 'menu';
+          }
+        });
+
+        for (const btn of state.buttons) {
+          drawButton(btn);
+        }
+      }
+
+      function drawInstructions() {
+        const { vw, vh } = state;
+        const panelW = 228;
+        const panelH = 122;
+        const panelX = px(vw * 0.5 - panelW / 2);
+        const panelY = px(vh * 0.20);
+
+        ctx.fillStyle = 'rgba(12, 8, 20, 0.9)';
+        ctx.fillRect(panelX, panelY, panelW, panelH);
+        ctx.strokeStyle = '#5c427a';
+        ctx.strokeRect(panelX + 0.5, panelY + 0.5, panelW - 1, panelH - 1);
+
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = 'bold 10px "Courier New", monospace';
+        ctx.fillStyle = '#ffd180';
+        ctx.fillText('INSTRUCTIONS', px(vw * 0.5), panelY + 12);
+
+        const lines = [
+          'STRIKE OBSIDIAN BELLS TO',
+          'AWAKEN THE QUARRY CARILLON.',
+          '',
+          'MOUSE: AIM & INTERACT',
+          'A / D OR ARROWS: MOVE',
+          'SPACE: JUMP / RESONATE'
+        ];
+
+        ctx.font = '7px "Courier New", monospace';
+        ctx.fillStyle = '#dcd2ea';
+        lines.forEach((line, i) => {
+          ctx.fillText(line, px(vw * 0.5), panelY + 30 + i * 11);
+        });
+
+        state.buttons = [
+          {
+            id: 'back_inst',
+            label: 'BACK',
+            x: px(vw * 0.5 - 40),
+            y: panelY + panelH - 22,
+            w: 80,
+            h: 16,
+            onClick: () => {
+              playChime(400, 0.1, 'sine');
+              state.screen = 'menu';
+            }
+          }
+        ];
+
+        for (const btn of state.buttons) {
+          drawButton(btn);
+        }
+      }
+
+      function drawPlayingHUD() {
+        const { vw } = state;
+        const level = LEVELS.find(l => l.id === state.selectedLevel) || LEVELS[0];
+
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.font = 'bold 8px "Courier New", monospace';
+        ctx.fillStyle = '#ffd180';
+        ctx.fillText(level.name, 8, 8);
+
+        state.buttons = [
+          {
+            id: 'menu_btn',
+            label: 'MENU',
+            x: vw - 52,
+            y: 6,
+            w: 46,
+            h: 14,
+            onClick: () => {
+              playChime(420, 0.1, 'sine');
+              state.screen = 'menu';
+            }
+          }
+        ];
+
+        drawButton(state.buttons[0]);
       }
 
       function render() {
@@ -378,8 +629,58 @@
         drawLavaCracks();
         drawCrystals();
         drawParticles();
-        drawTitle();
+
+        if (state.screen === 'menu') {
+          drawMenu();
+        } else if (state.screen === 'levels') {
+          drawLevelSelect();
+        } else if (state.screen === 'instructions') {
+          drawInstructions();
+        } else if (state.screen === 'playing') {
+          drawPlayingHUD();
+        }
       }
+
+      function getVirtualMousePos(e) {
+        const rect = canvas.getBoundingClientRect();
+        return {
+          x: ((e.clientX - rect.left) / rect.width) * state.vw,
+          y: ((e.clientY - rect.top) / rect.height) * state.vh
+        };
+      }
+
+      function updateHover(mx, my) {
+        state.mouseX = mx;
+        state.mouseY = my;
+        let found = null;
+        for (const btn of state.buttons) {
+          if (mx >= btn.x && mx <= btn.x + btn.w && my >= btn.y && my <= btn.y + btn.h) {
+            found = btn.id;
+            break;
+          }
+        }
+        if (found && found !== state.hoveredButtonId) {
+          playChime(880, 0.04, 'sine');
+        }
+        state.hoveredButtonId = found;
+        canvas.style.cursor = found ? 'pointer' : 'default';
+      }
+
+      canvas.addEventListener('mousemove', (e) => {
+        const pos = getVirtualMousePos(e);
+        updateHover(pos.x, pos.y);
+      });
+
+      canvas.addEventListener('mousedown', (e) => {
+        const pos = getVirtualMousePos(e);
+        updateHover(pos.x, pos.y);
+        for (const btn of state.buttons) {
+          if (pos.x >= btn.x && pos.x <= btn.x + btn.w && pos.y >= btn.y && pos.y <= btn.y + btn.h) {
+            btn.onClick();
+            break;
+          }
+        }
+      });
 
       function gameLoop(timestamp) {
         if (!state.lastTimestamp) state.lastTimestamp = timestamp;
