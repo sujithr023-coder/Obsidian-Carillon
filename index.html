@@ -67,6 +67,8 @@
         bells: [],
         bellParticles: [],
         gates: [],
+        movingObstacles: [],
+        crystalHazards: [],
         portal: null,
         chordInput: [],
         chordTimer: 0,
@@ -392,6 +394,41 @@
           w: 14,
           h: 26
         };
+
+        // 8. Level 2 Moving Obsidian Obstacles & Timed Crystal Hazards
+        state.movingObstacles = [];
+        state.crystalHazards = [];
+        if (isLevel2) {
+          state.movingObstacles.push(
+            {
+              baseX: px(vw * 0.34),
+              baseY: px(vh * 0.56),
+              x: px(vw * 0.34),
+              y: px(vh * 0.56),
+              w: 10,
+              h: 10,
+              rangeX: 28,
+              speed: 1.6,
+              phase: 0
+            },
+            {
+              baseX: px(vw * 0.62),
+              baseY: px(vh * 0.58),
+              x: px(vw * 0.62),
+              y: px(vh * 0.58),
+              w: 10,
+              h: 10,
+              rangeX: 24,
+              speed: 1.9,
+              phase: Math.PI
+            }
+          );
+
+          state.crystalHazards.push(
+            { x: px(vw * 0.24), y: floorY - 14, w: 8, h: 14, cycleOffset: 0 },
+            { x: px(vw * 0.52), y: floorY - 14, w: 8, h: 14, cycleOffset: 2.0 }
+          );
+        }
       }
 
       function initParticles() {
@@ -484,6 +521,9 @@
                 plat.hazardTimer = 0;
               }
             }
+          }
+          for (const obs of state.movingObstacles) {
+            obs.x = px(obs.baseX + Math.sin(state.time * obs.speed + obs.phase) * obs.rangeX);
           }
           for (const bell of state.bells) {
             if (bell.ringTimer > 0) {
@@ -629,6 +669,25 @@
             if (p.x + p.width > minX && p.x < maxX && crack[0][1] >= floorY) {
               damagePlayer(1);
               p.vy = -120;
+              break;
+            }
+          }
+        }
+
+        // Check moving obsidian obstacles & timed crystal hazards
+        if (p.invulnTimer <= 0) {
+          for (const obs of state.movingObstacles) {
+            if (rectsOverlap(p, obs)) {
+              damagePlayer(1);
+              p.vy = -120;
+              break;
+            }
+          }
+          for (const ch of state.crystalHazards) {
+            const cycle = (state.time + ch.cycleOffset) % 4.0;
+            if (cycle >= 2.6 && rectsOverlap(p, ch)) {
+              damagePlayer(1);
+              p.vy = -130;
               break;
             }
           }
@@ -1190,6 +1249,7 @@
         } else if (state.screen === 'playing') {
           drawPortal();
           drawGates();
+          drawHazards();
           drawBells();
           drawPlayer();
           drawSpotlightMask();
@@ -1198,6 +1258,44 @@
           drawGameOver();
         } else if (state.screen === 'victory') {
           drawVictory();
+        }
+      }
+
+      function drawHazards() {
+        for (const obs of state.movingObstacles) {
+          ctx.fillStyle = '#241933';
+          ctx.fillRect(obs.x, obs.y, obs.w, obs.h);
+          ctx.strokeStyle = '#ff6b35';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(obs.x + 0.5, obs.y + 0.5, obs.w - 1, obs.h - 1);
+          ctx.fillStyle = '#ffd166';
+          ctx.fillRect(obs.x + 4, obs.y + 4, 2, 2);
+        }
+
+        for (const ch of state.crystalHazards) {
+          const cycle = (state.time + ch.cycleOffset) % 4.0;
+          const baseY = ch.y + ch.h;
+          if (cycle < 1.6) {
+            // Idle vent
+            ctx.fillStyle = '#362e4a';
+            ctx.fillRect(ch.x, baseY - 2, ch.w, 2);
+          } else if (cycle < 2.6) {
+            // Warning glow
+            const blink = Math.sin(state.time * 24) > 0 ? '#ff9e00' : '#ff5964';
+            ctx.fillStyle = blink;
+            ctx.fillRect(ch.x, baseY - 3, ch.w, 3);
+          } else {
+            // Active erupting crystal spike
+            ctx.fillStyle = '#ff5964';
+            ctx.beginPath();
+            ctx.moveTo(ch.x + ch.w / 2, ch.y);
+            ctx.lineTo(ch.x, baseY);
+            ctx.lineTo(ch.x + ch.w, baseY);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(ch.x + ch.w / 2 - 1, ch.y + 2, 1, 3);
+          }
         }
       }
 
@@ -1739,6 +1837,9 @@
               }
             }
           }
+          for (const obs of state.movingObstacles) {
+            obs.x = px(obs.baseX + Math.sin(state.time * obs.speed + obs.phase) * obs.rangeX);
+          }
           for (const bell of state.bells) {
             if (pos.x >= bell.x - 4 && pos.x <= bell.x + bell.w + 4 && pos.y >= bell.y - 4 && pos.y <= bell.y + bell.h + 4) {
               strikeBell(bell);
@@ -1777,6 +1878,9 @@
                 plat.hazardTimer = 0;
               }
             }
+          }
+          for (const obs of state.movingObstacles) {
+            obs.x = px(obs.baseX + Math.sin(state.time * obs.speed + obs.phase) * obs.rangeX);
           }
           for (const bell of state.bells) {
             if (isPlayerNearBell(bell)) {
