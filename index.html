@@ -66,6 +66,9 @@
         bellParticles: [],
         gates: [],
         chordInput: [],
+        activatedBells: [],
+        collectedCrystals: 0,
+        totalCrystals: 3,
         chordFeedback: { type: null, timer: 0 },
         keys: {},
         player: {
@@ -197,6 +200,8 @@
 
       function restartLevel() {
         state.chordInput = [];
+        state.activatedBells = [];
+        state.collectedCrystals = 0;
         state.chordFeedback = { type: null, timer: 0 };
         state.bellParticles = [];
         buildQuarryScene();
@@ -963,17 +968,24 @@
       function drawPlayingHUD() {
         const { vw } = state;
         const level = LEVELS.find(l => l.id === state.selectedLevel) || LEVELS[0];
+        const gateOpen = state.gates.some(g => g.open);
 
+        // Dark transparent HUD backdrop
+        ctx.fillStyle = 'rgba(10, 7, 18, 0.8)';
+        ctx.fillRect(0, 0, vw, 28);
+        ctx.fillStyle = '#47365e';
+        ctx.fillRect(0, 28, vw, 1);
+
+        // Left: Current Level & Health
         ctx.textAlign = 'left';
         ctx.textBaseline = 'top';
-        ctx.font = 'bold 8px "Courier New", monospace';
+        ctx.font = 'bold 7px "Courier New", monospace';
         ctx.fillStyle = '#ffd180';
-        ctx.fillText(level.name, 8, 8);
+        ctx.fillText(level.name, 6, 4);
 
-        // Health indicator (3 crystal hearts)
         for (let i = 0; i < state.player.maxHealth; i++) {
-          const hx = 8 + i * 10;
-          const hy = 20;
+          const hx = 6 + i * 9;
+          const hy = 15;
           ctx.fillStyle = i < state.player.health ? '#ff5964' : '#2d2238';
           ctx.fillRect(hx + 1, hy, 2, 2);
           ctx.fillRect(hx + 4, hy, 2, 2);
@@ -982,18 +994,38 @@
           ctx.fillRect(hx + 2, hy + 6, 3, 1);
         }
 
-        // Chord HUD (Target & Activated Notes)
+        // Left-mid: Crystals & Activated Bells counters
+        const statX = 40;
+        ctx.fillStyle = '#64d2ff';
+        ctx.fillRect(statX, 15, 4, 6);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(statX + 1, 16, 1, 2);
+        ctx.font = 'bold 7px "Courier New", monospace';
+        ctx.fillStyle = '#dcd2ea';
+        ctx.fillText(`${state.collectedCrystals}/${state.totalCrystals}`, statX + 7, 15);
+
+        const bellStatX = 72;
+        ctx.fillStyle = '#c77dff';
+        ctx.fillRect(bellStatX, 15, 5, 5);
+        ctx.fillRect(bellStatX + 1, 20, 3, 1);
+        ctx.fillStyle = '#dcd2ea';
+        ctx.fillText(`${state.activatedBells.length}/${state.bells.length}`, bellStatX + 8, 15);
+
+        // Center: Target Chord & Activated Notes
         const target = level.chord;
-        const slotW = 20;
-        const gap = 4;
+        const slotW = 18;
+        const gap = 3;
         const totalW = target.length * slotW + (target.length - 1) * gap;
         const startX = px(vw * 0.5 - totalW / 2);
-        const startY = 8;
 
         ctx.textAlign = 'center';
         ctx.font = 'bold 6px "Courier New", monospace';
-        ctx.fillStyle = '#b8a9cc';
-        ctx.fillText('TARGET CHORD', px(vw * 0.5), 2);
+        ctx.fillStyle = gateOpen ? '#6ee7b7' : '#b8a9cc';
+        ctx.fillText(
+          gateOpen ? 'GATE UNLOCKED! PROCEED' : 'STRIKE CHORD TO UNLOCK',
+          px(vw * 0.5),
+          2
+        );
 
         for (let i = 0; i < target.length; i++) {
           const sx = startX + i * (slotW + gap);
@@ -1003,19 +1035,19 @@
           const slotColor = bellObj ? bellObj.color : '#dcd2ea';
 
           ctx.fillStyle = activatedNote ? 'rgba(38, 28, 52, 0.92)' : 'rgba(14, 10, 22, 0.8)';
-          ctx.fillRect(sx, startY + 2, slotW, 12);
+          ctx.fillRect(sx, 11, slotW, 12);
 
           ctx.strokeStyle = activatedNote ? slotColor : '#47365e';
           ctx.lineWidth = 1;
-          ctx.strokeRect(sx + 0.5, startY + 2.5, slotW - 1, 11);
+          ctx.strokeRect(sx + 0.5, 11.5, slotW - 1, 11);
 
           ctx.font = 'bold 7px "Courier New", monospace';
           ctx.textBaseline = 'middle';
           ctx.fillStyle = activatedNote ? slotColor : 'rgba(220, 210, 234, 0.35)';
-          ctx.fillText(expectedNote, sx + slotW / 2, startY + 8);
+          ctx.fillText(expectedNote, sx + slotW / 2, 17);
         }
 
-        // Visual feedback banner for correct / incorrect chord
+        // Visual feedback banner below HUD
         if (state.chordFeedback.timer > 0) {
           const isCorrect = state.chordFeedback.type === 'correct';
           ctx.font = 'bold 9px "Courier New", monospace';
@@ -1025,7 +1057,7 @@
           ctx.fillText(
             isCorrect ? 'HARMONY ACHIEVED!' : 'DISCORDANT! TRY AGAIN',
             px(vw * 0.5),
-            startY + 18
+            32
           );
         }
 
@@ -1237,6 +1269,9 @@
       function strikeBell(bell) {
         bell.ringTimer = 1.0;
         playBellTone(bell.freq);
+        if (!state.activatedBells.includes(bell.id)) {
+          state.activatedBells.push(bell.id);
+        }
 
         // Harmonic chord check
         const level = LEVELS.find(l => l.id === state.selectedLevel) || LEVELS[0];
