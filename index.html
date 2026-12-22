@@ -59,7 +59,22 @@
         platforms: [],
         crystals: [],
         lavaCracks: [],
-        mountains: []
+        mountains: [],
+        keys: {},
+        player: {
+          x: 60,
+          y: 100,
+          vx: 0,
+          vy: 0,
+          width: 10,
+          height: 16,
+          speed: 92,
+          jumpForce: 215,
+          gravity: 560,
+          onGround: false,
+          facing: 1,
+          walkTimer: 0
+        }
       };
 
       const LEVELS = [
@@ -109,6 +124,16 @@
         ctx.imageSmoothingEnabled = false;
 
         buildQuarryScene();
+        resetPlayer();
+      }
+
+      function resetPlayer() {
+        const floorY = state.vh - 26;
+        state.player.x = px(state.vw * 0.5 - state.player.width / 2);
+        state.player.y = floorY - state.player.height;
+        state.player.vx = 0;
+        state.player.vy = 0;
+        state.player.onGround = true;
       }
 
       function buildQuarryScene() {
@@ -244,6 +269,61 @@
             a.x = Math.random() * state.vw;
           }
           if (a.x > state.vw) a.x = 0;
+        }
+
+        if (state.screen === 'playing') {
+          updatePlayer(dt);
+        }
+      }
+
+      function updatePlayer(dt) {
+        const p = state.player;
+        const moveLeft = state.keys['ArrowLeft'] || state.keys['KeyA'];
+        const moveRight = state.keys['ArrowRight'] || state.keys['KeyD'];
+        const jumpPressed = state.keys['Space'] || state.keys['ArrowUp'] || state.keys['KeyW'];
+
+        p.vx = 0;
+        if (moveLeft) {
+          p.vx -= p.speed;
+          p.facing = -1;
+        }
+        if (moveRight) {
+          p.vx += p.speed;
+          p.facing = 1;
+        }
+
+        if (jumpPressed && p.onGround) {
+          p.vy = -p.jumpForce;
+          p.onGround = false;
+          playChime(320, 0.08, 'triangle');
+        }
+
+        p.vy += p.gravity * dt;
+
+        // Horizontal movement & screen bounds
+        p.x += p.vx * dt;
+        if (p.x < 2) p.x = 2;
+        if (p.x + p.width > state.vw - 2) p.x = state.vw - 2 - p.width;
+
+        // Vertical movement & one-way/top platform collisions
+        const prevBottom = p.y + p.height;
+        p.y += p.vy * dt;
+        p.onGround = false;
+
+        for (const plat of state.platforms) {
+          const withinX = p.x + p.width > plat.x && p.x < plat.x + plat.w;
+          if (withinX && p.vy >= 0 && prevBottom <= plat.y + 4 && p.y + p.height >= plat.y) {
+            p.y = plat.y - p.height;
+            p.vy = 0;
+            p.onGround = true;
+            break;
+          }
+        }
+
+        if (p.vx !== 0 && p.onGround) {
+          p.walkTimer += dt * 10;
+        } else {
+          p.walkTimer = 0;
         }
       }
 
@@ -637,8 +717,67 @@
         } else if (state.screen === 'instructions') {
           drawInstructions();
         } else if (state.screen === 'playing') {
+          drawPlayer();
           drawPlayingHUD();
         }
+      }
+
+      function drawPlayer() {
+        const p = state.player;
+        const x = px(p.x);
+        const y = px(p.y);
+        const step = p.onGround && p.vx !== 0 ? Math.floor(p.walkTimer) % 2 : 0;
+
+        ctx.save();
+        if (p.facing === -1) {
+          ctx.translate(x + p.width, y);
+          ctx.scale(-1, 1);
+        } else {
+          ctx.translate(x, y);
+        }
+
+        // Boots / legs (2-frame walk cycle)
+        ctx.fillStyle = '#2b1d2e';
+        if (!p.onGround) {
+          ctx.fillRect(2, 13, 2, 2);
+          ctx.fillRect(6, 12, 2, 2);
+        } else if (step === 0) {
+          ctx.fillRect(2, 13, 2, 3);
+          ctx.fillRect(6, 13, 2, 3);
+        } else {
+          ctx.fillRect(1, 13, 2, 3);
+          ctx.fillRect(7, 13, 2, 3);
+        }
+
+        // Explorer cloak / tunic
+        ctx.fillStyle = '#3d2c4d';
+        ctx.fillRect(2, 7, 6, 6);
+        // Satchel strap & belt
+        ctx.fillStyle = '#8c5a3c';
+        ctx.fillRect(2, 10, 6, 1);
+        ctx.fillRect(3, 8, 1, 2);
+
+        // Head & face
+        ctx.fillStyle = '#e8c4a6';
+        ctx.fillRect(3, 3, 5, 4);
+        // Eye
+        ctx.fillStyle = '#1b1124';
+        ctx.fillRect(6, 4, 1, 1);
+
+        // Quarry helmet / hood
+        ctx.fillStyle = '#5c4b73';
+        ctx.fillRect(2, 1, 6, 3);
+        ctx.fillStyle = '#836fa3';
+        ctx.fillRect(2, 1, 5, 1);
+
+        // Glowing amber headlamp
+        const lampGlow = 0.75 + Math.sin(state.time * 6) * 0.25;
+        ctx.fillStyle = '#ffd166';
+        ctx.fillRect(7, 2, 2, 2);
+        ctx.fillStyle = `rgba(255, 190, 80, ${0.22 * lampGlow})`;
+        ctx.fillRect(9, 1, 4, 4);
+
+        ctx.restore();
       }
 
       function getVirtualMousePos(e) {
@@ -692,6 +831,14 @@
 
         requestAnimationFrame(gameLoop);
       }
+
+      window.addEventListener('keydown', (e) => {
+        state.keys[e.code] = true;
+      });
+
+      window.addEventListener('keyup', (e) => {
+        state.keys[e.code] = false;
+      });
 
       window.addEventListener('resize', resize);
       resize();
