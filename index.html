@@ -1321,24 +1321,45 @@
         // Carve out illuminated areas
         lightCtx.globalCompositeOperation = 'destination-out';
 
-        // 1. Rotating quarry spotlight cone
-        const originX = vw * 0.5;
-        const originY = 0;
-        const sweepAngle = Math.PI * 0.5 + Math.sin(time * 0.75) * 0.95;
-        const coneHalf = 0.28;
+        // 1. Rotating quarry spotlight cone(s)
         const coneLen = Math.hypot(vw, vh);
+        const spotlights = state.selectedLevel === 2
+          ? [
+              {
+                x: vw * 0.28,
+                y: 0,
+                angle: Math.PI * 0.5 + Math.sin(time * 0.85) * 0.85,
+                half: 0.24
+              },
+              {
+                x: vw * 0.72,
+                y: 0,
+                angle: Math.PI * 0.5 - Math.sin(time * 1.15 + 1.0) * 0.85,
+                half: 0.24
+              }
+            ]
+          : [
+              {
+                x: vw * 0.5,
+                y: 0,
+                angle: Math.PI * 0.5 + Math.sin(time * 0.75) * 0.95,
+                half: 0.28
+              }
+            ];
 
-        const coneGrad = lightCtx.createRadialGradient(originX, originY, 8, originX, originY, coneLen * 0.85);
-        coneGrad.addColorStop(0, 'rgba(255, 255, 255, 1)');
-        coneGrad.addColorStop(0.7, 'rgba(255, 255, 255, 0.85)');
-        coneGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        for (const sp of spotlights) {
+          const coneGrad = lightCtx.createRadialGradient(sp.x, sp.y, 8, sp.x, sp.y, coneLen * 0.85);
+          coneGrad.addColorStop(0, 'rgba(255, 255, 255, 1)');
+          coneGrad.addColorStop(0.7, 'rgba(255, 255, 255, 0.85)');
+          coneGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
 
-        lightCtx.fillStyle = coneGrad;
-        lightCtx.beginPath();
-        lightCtx.moveTo(originX, originY);
-        lightCtx.arc(originX, originY, coneLen, sweepAngle - coneHalf, sweepAngle + coneHalf);
-        lightCtx.closePath();
-        lightCtx.fill();
+          lightCtx.fillStyle = coneGrad;
+          lightCtx.beginPath();
+          lightCtx.moveTo(sp.x, sp.y);
+          lightCtx.arc(sp.x, sp.y, coneLen, sp.angle - sp.half, sp.angle + sp.half);
+          lightCtx.closePath();
+          lightCtx.fill();
+        }
 
         // 2. Subtle player headlamp visibility
         const pxCenter = player.x + player.width / 2;
