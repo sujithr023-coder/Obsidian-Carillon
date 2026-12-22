@@ -62,6 +62,7 @@
         mountains: [],
         bells: [],
         bellParticles: [],
+        gates: [],
         chordInput: [],
         chordFeedback: { type: null, timer: 0 },
         keys: {},
@@ -310,6 +311,17 @@
             freq: 783.99,
             ringTimer: 0
           }
+        // 6. Acoustic Gates blocking the quarry path
+        state.gates = [
+          {
+            x: px(vw * 0.65),
+            y: floorY - 46,
+            w: 10,
+            h: 46,
+            open: false,
+            openProgress: 0,
+            waveTimer: 0
+          }
         ];
       }
 
@@ -366,6 +378,14 @@
           updatePlayer(dt);
           if (state.chordFeedback.timer > 0) {
             state.chordFeedback.timer = Math.max(0, state.chordFeedback.timer - dt);
+          }
+          for (const gate of state.gates) {
+            if (gate.open && gate.openProgress < 1) {
+              gate.openProgress = Math.min(1, gate.openProgress + dt * 1.4);
+            }
+            if (gate.waveTimer > 0) {
+              gate.waveTimer = Math.max(0, gate.waveTimer - dt);
+            }
           }
           for (const bell of state.bells) {
             if (bell.ringTimer > 0) {
@@ -451,6 +471,18 @@
               p.vx = 0;
             } else if (p.vx < 0) {
               p.x = plat.x + plat.w;
+              p.vx = 0;
+            }
+          }
+        }
+
+        for (const gate of state.gates) {
+          if (!gate.open && rectsOverlap(p, gate)) {
+            if (p.vx > 0) {
+              p.x = gate.x - p.width;
+              p.vx = 0;
+            } else if (p.vx < 0) {
+              p.x = gate.x + gate.w;
               p.vx = 0;
             }
           }
@@ -921,9 +953,71 @@
         } else if (state.screen === 'instructions') {
           drawInstructions();
         } else if (state.screen === 'playing') {
+          drawGates();
           drawBells();
           drawPlayer();
           drawPlayingHUD();
+        }
+      }
+
+      function unlockGates() {
+        for (const gate of state.gates) {
+          if (!gate.open) {
+            gate.open = true;
+            gate.waveTimer = 1.0;
+            const gx = gate.x + gate.w / 2;
+            const gy = gate.y + gate.h / 2;
+            for (let i = 0; i < 18; i++) {
+              const angle = (Math.PI * 2 * i) / 18;
+              const speed = 18 + Math.random() * 28;
+              state.bellParticles.push({
+                x: gx,
+                y: gy,
+                vx: Math.cos(angle) * speed,
+                vy: Math.sin(angle) * speed - 10,
+                life: 0.6 + Math.random() * 0.4,
+                maxLife: 1.0,
+                color: i % 2 === 0 ? '#6ee7b7' : '#ffd166'
+              });
+            }
+          }
+        }
+      }
+
+      function drawGates() {
+        for (const gate of state.gates) {
+          const lift = Math.floor(gate.openProgress * gate.h);
+          const visibleH = gate.h - lift;
+
+          if (visibleH > 0) {
+            // Obsidian gate pillar
+            ctx.fillStyle = '#1b1426';
+            ctx.fillRect(gate.x, gate.y, gate.w, visibleH);
+            ctx.strokeStyle = gate.open ? '#6ee7b7' : '#ff9e00';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(gate.x + 0.5, gate.y + 0.5, gate.w - 1, visibleH - 1);
+
+            // Glowing harmonic rune bars
+            const pulse = 0.6 + Math.sin(state.time * 4) * 0.4;
+            ctx.fillStyle = gate.open
+              ? `rgba(110, 231, 183, ${pulse})`
+              : `rgba(255, 158, 0, ${pulse})`;
+            for (let ry = gate.y + 6; ry < gate.y + visibleH - 4; ry += 10) {
+              ctx.fillRect(gate.x + 3, ry, gate.w - 6, 2);
+            }
+          }
+
+          // Expanding sound wave when gate unlocks
+          if (gate.waveTimer > 0) {
+            const p = 1 - gate.waveTimer;
+            ctx.strokeStyle = '#6ee7b7';
+            ctx.globalAlpha = Math.max(0, 1 - p);
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.arc(gate.x + gate.w / 2, gate.y + gate.h / 2, 8 + p * 36, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.globalAlpha = 1;
+          }
         }
       }
 
@@ -951,6 +1045,7 @@
             state.chordFeedback = { type: 'correct', timer: 1.8 };
             state.chordInput = [];
             playChime(880, 0.22, 'triangle');
+            unlockGates();
           }
         } else {
           state.chordFeedback = { type: 'incorrect', timer: 1.2 };
