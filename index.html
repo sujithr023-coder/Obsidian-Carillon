@@ -60,6 +60,7 @@
         crystals: [],
         lavaCracks: [],
         mountains: [],
+        bells: [],
         keys: {},
         player: {
           x: 60,
@@ -110,6 +111,38 @@
         } catch (_) {
           // Ignore audio errors if blocked by browser policy
         }
+      }
+
+      function playBellTone(freq) {
+        if (!state.soundEnabled) return;
+        try {
+          if (!audioCtx) {
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          }
+          if (audioCtx.state === 'suspended') {
+            audioCtx.resume();
+          }
+          const now = audioCtx.currentTime;
+          const osc = audioCtx.createOscillator();
+          const overtone = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now);
+          overtone.type = 'triangle';
+          overtone.frequency.setValueAtTime(freq * 2, now);
+
+          gain.gain.setValueAtTime(0.14, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.85);
+
+          osc.connect(gain);
+          overtone.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now);
+          overtone.start(now);
+          osc.stop(now + 0.85);
+          overtone.stop(now + 0.85);
+        } catch (_) {}
       }
 
       function px(n) {
@@ -232,6 +265,46 @@
           { x: px(vw * 0.29), y: floorY, h: 15, w: 6, color: '#64d2ff', shade: '#2a6f97' },
           { x: px(vw * 0.69), y: floorY, h: 17, w: 6, color: '#c77dff', shade: '#5a189a' }
         ];
+
+        // 5. Vitric-Edge Carillon Bells (3 tuned bells)
+        state.bells = [
+          {
+            id: 'cyan',
+            name: 'VITRIC C5',
+            x: px(vw * 0.17) - 6,
+            y: px(vh * 0.52) - 18,
+            w: 12,
+            h: 18,
+            color: '#64d2ff',
+            shade: '#2a6f97',
+            freq: 523.25,
+            ringTimer: 0
+          },
+          {
+            id: 'violet',
+            name: 'OBSIDIAN E5',
+            x: px(vw * 0.50) - 6,
+            y: px(vh * 0.62) - 18,
+            w: 12,
+            h: 18,
+            color: '#c77dff',
+            shade: '#5a189a',
+            freq: 659.25,
+            ringTimer: 0
+          },
+          {
+            id: 'amber',
+            name: 'MAGMA G5',
+            x: px(vw * 0.83) - 6,
+            y: px(vh * 0.49) - 18,
+            w: 12,
+            h: 18,
+            color: '#ff9e00',
+            shade: '#b55400',
+            freq: 783.99,
+            ringTimer: 0
+          }
+        ];
       }
 
       function initParticles() {
@@ -285,6 +358,11 @@
 
         if (state.screen === 'playing') {
           updatePlayer(dt);
+          for (const bell of state.bells) {
+            if (bell.ringTimer > 0) {
+              bell.ringTimer = Math.max(0, bell.ringTimer - dt);
+            }
+          }
         }
       }
 
@@ -777,8 +855,67 @@
         } else if (state.screen === 'instructions') {
           drawInstructions();
         } else if (state.screen === 'playing') {
+          drawBells();
           drawPlayer();
           drawPlayingHUD();
+        }
+      }
+
+      function isPlayerNearBell(bell) {
+        const p = state.player;
+        const pcx = p.x + p.width / 2;
+        const pcy = p.y + p.height / 2;
+        const bcx = bell.x + bell.w / 2;
+        const bcy = bell.y + bell.h / 2;
+        return Math.hypot(pcx - bcx, pcy - bcy) <= 28;
+      }
+
+      function strikeBell(bell) {
+        bell.ringTimer = 0.85;
+        playBellTone(bell.freq);
+      }
+
+      function drawBells() {
+        for (const bell of state.bells) {
+          const near = isPlayerNearBell(bell);
+          const sway = bell.ringTimer > 0 ? Math.round(Math.sin(state.time * 42) * 1.5) : 0;
+          const bx = bell.x + sway;
+          const by = bell.y;
+
+          if (bell.ringTimer > 0) {
+            const progress = 1 - bell.ringTimer / 0.85;
+            const radius = 6 + progress * 22;
+            ctx.strokeStyle = bell.color;
+            ctx.globalAlpha = Math.max(0, 1 - progress);
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.arc(bell.x + bell.w / 2, bell.y + bell.h / 2, radius, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.globalAlpha = 1;
+          }
+
+          ctx.fillStyle = '#362e4a';
+          ctx.fillRect(bell.x + 1, by, bell.w - 2, 2);
+
+          ctx.fillStyle = bell.color;
+          ctx.fillRect(bx + 2, by + 2, bell.w - 4, 4);
+          ctx.fillRect(bx + 1, by + 6, bell.w - 2, 7);
+          ctx.fillRect(bx, by + 13, bell.w, 3);
+
+          ctx.fillStyle = bell.shade;
+          ctx.fillRect(bx + bell.w - 3, by + 6, 2, 7);
+          ctx.fillRect(bx + bell.w - 2, by + 13, 2, 3);
+
+          ctx.fillStyle = '#fff3b0';
+          ctx.fillRect(bx + Math.floor(bell.w / 2) - 1, by + 16, 2, 2);
+
+          if (near) {
+            ctx.font = 'bold 7px "Courier New", monospace';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'bottom';
+            ctx.fillStyle = '#fff3b0';
+            ctx.fillText('[E]', bell.x + bell.w / 2, by - 2);
+          }
         }
       }
 
@@ -876,7 +1013,15 @@
         for (const btn of state.buttons) {
           if (pos.x >= btn.x && pos.x <= btn.x + btn.w && pos.y >= btn.y && pos.y <= btn.y + btn.h) {
             btn.onClick();
-            break;
+            return;
+          }
+        }
+        if (state.screen === 'playing') {
+          for (const bell of state.bells) {
+            if (pos.x >= bell.x - 4 && pos.x <= bell.x + bell.w + 4 && pos.y >= bell.y - 4 && pos.y <= bell.y + bell.h + 4) {
+              strikeBell(bell);
+              break;
+            }
           }
         }
       });
@@ -893,6 +1038,14 @@
       }
 
       window.addEventListener('keydown', (e) => {
+        if (e.code === 'KeyE' && !state.keys['KeyE'] && state.screen === 'playing') {
+          for (const bell of state.bells) {
+            if (isPlayerNearBell(bell)) {
+              strikeBell(bell);
+              break;
+            }
+          }
+        }
         state.keys[e.code] = true;
       });
 
