@@ -69,6 +69,8 @@
         gates: [],
         portal: null,
         chordInput: [],
+        chordTimer: 0,
+        chordMaxTime: 8.0,
         dualTargets: { aDone: false, bDone: false },
         activatedBells: [],
         collectedCrystals: 0,
@@ -204,6 +206,7 @@
 
       function restartLevel() {
         state.chordInput = [];
+        state.chordTimer = 0;
         state.dualTargets = { aDone: false, bDone: false };
         state.activatedBells = [];
         state.collectedCrystals = 0;
@@ -447,6 +450,15 @@
           }
           if (state.chordFeedback.timer > 0) {
             state.chordFeedback.timer = Math.max(0, state.chordFeedback.timer - dt);
+          }
+          if (state.selectedLevel === 2 && state.chordTimer > 0) {
+            state.chordTimer -= dt;
+            if (state.chordTimer <= 0) {
+              state.chordTimer = 0;
+              state.chordInput = [];
+              state.chordFeedback = { type: 'expired', timer: 1.4 };
+              playChime(150, 0.22, 'sawtooth');
+            }
           }
           for (const gate of state.gates) {
             if (gate.open && gate.openProgress < 1) {
@@ -1112,18 +1124,29 @@
           ctx.fillText(expectedNote, sx + slotW / 2, 17);
         }
 
-        // Visual feedback banner below HUD
+        // Visual feedback banner & Level 2 timing countdown
+        if (state.selectedLevel === 2 && state.chordTimer > 0) {
+          const ratio = state.chordTimer / state.chordMaxTime;
+          const barW = 72;
+          const barX = px(vw * 0.5 - barW / 2);
+          ctx.fillStyle = 'rgba(14, 10, 22, 0.85)';
+          ctx.fillRect(barX, 24, barW, 3);
+          ctx.fillStyle = ratio > 0.35 ? '#ffd166' : '#ff5964';
+          ctx.fillRect(barX, 24, Math.max(1, Math.floor(barW * ratio)), 3);
+        }
+
         if (state.chordFeedback.timer > 0) {
           const isCorrect = state.chordFeedback.type === 'correct';
+          const msg = isCorrect
+            ? 'HARMONY ACHIEVED!'
+            : state.chordFeedback.type === 'expired'
+              ? 'TIME EXPIRED! RETRY'
+              : 'DISCORDANT! TRY AGAIN';
           ctx.font = 'bold 9px "Courier New", monospace';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'top';
           ctx.fillStyle = isCorrect ? '#6ee7b7' : '#ff6b6b';
-          ctx.fillText(
-            isCorrect ? 'HARMONY ACHIEVED!' : 'DISCORDANT! TRY AGAIN',
-            px(vw * 0.5),
-            32
-          );
+          ctx.fillText(msg, px(vw * 0.5), 32);
         } else if (state.selectedLevel === 1) {
           ctx.font = '6px "Courier New", monospace';
           ctx.textAlign = 'center';
@@ -1464,9 +1487,13 @@
           const nextIndex = state.chordInput.length;
 
           if (bell.note === activeTarget[nextIndex]) {
+            if (state.chordInput.length === 0) {
+              state.chordTimer = state.chordMaxTime;
+            }
             state.chordInput.push(bell.note);
             if (state.chordInput.length === activeTarget.length) {
               state.chordInput = [];
+              state.chordTimer = 0;
               if (!state.dualTargets.aDone) {
                 state.dualTargets.aDone = true;
                 state.chordFeedback = { type: 'correct', timer: 1.5 };
