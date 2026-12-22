@@ -116,6 +116,15 @@
         return Math.round(n);
       }
 
+      function rectsOverlap(a, b) {
+        return (
+          a.x < b.x + b.w &&
+          a.x + a.width > b.x &&
+          a.y < b.y + b.h &&
+          a.y + a.height > b.y
+        );
+      }
+
       function resize() {
         state.width = window.innerWidth;
         state.height = window.innerHeight;
@@ -327,7 +336,7 @@
         // Gravity
         p.vy += p.gravity * dt;
 
-        // Horizontal movement & playable area bounds
+        // Horizontal movement & AABB collision resolution
         p.x += p.vx * dt;
         if (p.x < 2) {
           p.x = 2;
@@ -338,8 +347,19 @@
           p.vx = 0;
         }
 
-        // Vertical movement & top-surface platform collisions
-        const prevBottom = p.y + p.height;
+        for (const plat of state.platforms) {
+          if (rectsOverlap(p, plat)) {
+            if (p.vx > 0) {
+              p.x = plat.x - p.width;
+              p.vx = 0;
+            } else if (p.vx < 0) {
+              p.x = plat.x + plat.w;
+              p.vx = 0;
+            }
+          }
+        }
+
+        // Vertical movement & AABB collision resolution
         p.y += p.vy * dt;
         if (p.y < 2) {
           p.y = 2;
@@ -348,12 +368,15 @@
         p.onGround = false;
 
         for (const plat of state.platforms) {
-          const withinX = p.x + p.width > plat.x && p.x < plat.x + plat.w;
-          if (withinX && p.vy >= 0 && prevBottom <= plat.y + 4 && p.y + p.height >= plat.y) {
-            p.y = plat.y - p.height;
-            p.vy = 0;
-            p.onGround = true;
-            break;
+          if (rectsOverlap(p, plat)) {
+            if (p.vy >= 0) {
+              p.y = plat.y - p.height;
+              p.vy = 0;
+              p.onGround = true;
+            } else {
+              p.y = plat.y + plat.h;
+              p.vy = 0;
+            }
           }
         }
 
