@@ -69,6 +69,9 @@
         gates: [],
         movingObstacles: [],
         crystalHazards: [],
+        shakeTimer: 0,
+        shakeIntensity: 0,
+        transitionAlpha: 0,
         portal: null,
         chordInput: [],
         chordTimer: 0,
@@ -107,17 +110,53 @@
         { id: 3, name: 'III. CRYSTAL SPIRE', desc: 'Master the high obsidian bells', chord: ['G5', 'E5', 'C5', 'G5'] }
       ];
 
-      // Lightweight Web Audio API synthesizer for menu chimes
+      // Lightweight Web Audio API synthesizer for menu chimes & volcanic ambience
       let audioCtx = null;
+      let ambienceGain = null;
+
+      function ensureAudio() {
+        if (!audioCtx) {
+          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (audioCtx.state === 'suspended') {
+          audioCtx.resume();
+        }
+      }
+
+      function startAmbience() {
+        if (!state.soundEnabled || ambienceGain) return;
+        try {
+          ensureAudio();
+          const osc = audioCtx.createOscillator();
+          const filter = audioCtx.createBiquadFilter();
+          ambienceGain = audioCtx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(42, audioCtx.currentTime);
+          filter.type = 'lowpass';
+          filter.frequency.setValueAtTime(95, audioCtx.currentTime);
+          ambienceGain.gain.setValueAtTime(0.025, audioCtx.currentTime);
+          osc.connect(filter);
+          filter.connect(ambienceGain);
+          ambienceGain.connect(audioCtx.destination);
+          osc.start();
+        } catch (_) {}
+      }
+
+      function updateAmbienceState() {
+        if (!ambienceGain || !audioCtx) return;
+        ambienceGain.gain.setTargetAtTime(state.soundEnabled ? 0.025 : 0, audioCtx.currentTime, 0.08);
+      }
+
+      function triggerShake(intensity = 2, duration = 0.18) {
+        state.shakeIntensity = intensity;
+        state.shakeTimer = duration;
+      }
+
       function playChime(freq = 520, duration = 0.12, type = 'sine') {
         if (!state.soundEnabled) return;
         try {
-          if (!audioCtx) {
-            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-          }
-          if (audioCtx.state === 'suspended') {
-            audioCtx.resume();
-          }
+          ensureAudio();
+          startAmbience();
           const osc = audioCtx.createOscillator();
           const gain = audioCtx.createGain();
           osc.type = type;
@@ -480,6 +519,13 @@
           if (a.x > state.vw) a.x = 0;
         }
 
+        if (state.transitionAlpha > 0) {
+          state.transitionAlpha = Math.max(0, state.transitionAlpha - dt * 2.5);
+        }
+        if (state.shakeTimer > 0) {
+          state.shakeTimer = Math.max(0, state.shakeTimer - dt);
+        }
+
         if (state.screen === 'playing') {
           updatePlayer(dt);
           if (state.player.invulnTimer > 0) {
@@ -709,8 +755,10 @@
         const p = state.player;
         p.health = Math.max(0, p.health - amount);
         p.invulnTimer = 1.0;
+        triggerShake(2.5, 0.22);
         playChime(140, 0.22, 'sawtooth');
         if (p.health <= 0) {
+          state.transitionAlpha = 0.8;
           state.screen = 'gameover';
         }
       }
@@ -1216,6 +1264,19 @@
 
         state.buttons = [
           {
+            id: 'mute_btn',
+            label: state.soundEnabled ? 'SFX:ON' : 'SFX:OFF',
+            x: vw - 102,
+            y: 6,
+            w: 46,
+            h: 14,
+            onClick: () => {
+              state.soundEnabled = !state.soundEnabled;
+              updateAmbienceState();
+              if (state.soundEnabled) playChime(720, 0.1, 'sine');
+            }
+          },
+          {
             id: 'menu_btn',
             label: 'MENU',
             x: vw - 52,
@@ -1224,15 +1285,25 @@
             h: 14,
             onClick: () => {
               playChime(420, 0.1, 'sine');
+              state.transitionAlpha = 0.7;
               state.screen = 'menu';
             }
           }
         ];
 
-        drawButton(state.buttons[0]);
+        for (const btn of state.buttons) {
+          drawButton(btn);
+        }
       }
 
       function render() {
+        ctx.save();
+        if (state.shakeTimer > 0) {
+          const sx = Math.round((Math.random() - 0.5) * 2 * state.shakeIntensity);
+          const sy = Math.round((Math.random() - 0.5) * 2 * state.shakeIntensity);
+          ctx.translate(sx, sy);
+        }
+
         drawSky();
         drawMountains();
         drawPlatforms();
@@ -1258,6 +1329,13 @@
           drawGameOver();
         } else if (state.screen === 'victory') {
           drawVictory();
+        }
+
+        ctx.restore();
+
+        if (state.transitionAlpha > 0) {
+          ctx.fillStyle = `rgba(7, 5, 10, ${state.transitionAlpha})`;
+          ctx.fillRect(0, 0, state.vw, state.vh);
         }
       }
 
@@ -1500,6 +1578,8 @@
         if (!gate.open) {
           gate.open = true;
           gate.waveTimer = 1.0;
+          triggerShake(2, 0.2);
+          playChime(220, 0.35, 'triangle');
           const gx = gate.x + gate.w / 2;
           const gy = gate.y + gate.h / 2;
           for (let i = 0; i < 18; i++) {
@@ -1819,6 +1899,13 @@
             return;
           }
         }
+        if (state.transitionAlpha > 0) {
+          state.transitionAlpha = Math.max(0, state.transitionAlpha - dt * 2.5);
+        }
+        if (state.shakeTimer > 0) {
+          state.shakeTimer = Math.max(0, state.shakeTimer - dt);
+        }
+
         if (state.screen === 'playing') {
           for (const plat of state.platforms) {
             if (!plat.hazard) continue;
