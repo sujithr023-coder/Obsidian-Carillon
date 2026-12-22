@@ -98,7 +98,7 @@
 
       const LEVELS = [
         { id: 1, name: 'I. THE SILENT QUARRY', desc: 'Awaken the outer quarry chimes', chord: ['C5', 'E5', 'G5'] },
-        { id: 2, name: 'II. MAGMA FISSURE', desc: 'Resonate across the molten rift', chord: ['C5', 'G5', 'E5'] },
+        { id: 2, name: 'II. THE SHATTERED RESONANCE', desc: 'Resonate across the molten rift', chord: ['C5', 'G5', 'E5', 'G5'] },
         { id: 3, name: 'III. CRYSTAL SPIRE', desc: 'Master the high obsidian bells', chord: ['G5', 'E5', 'C5', 'G5'] }
       ];
 
@@ -252,14 +252,31 @@
         ];
 
         const isLevel1 = state.selectedLevel === 1;
-        state.platforms = [
-          { x: 0, y: floorY, w: vw, h: 26, isFloor: true },
-          { x: px(vw * 0.06), y: px(vh * 0.68), w: px(vw * 0.22), h: 12, hazard: !isLevel1, hazardState: 'solid', hazardTimer: 0 },
-          { x: px(vw * 0.10), y: px(vh * 0.52), w: px(vw * 0.14), h: 10 },
-          { x: px(vw * 0.36), y: px(vh * 0.62), w: px(vw * 0.28), h: 14 },
-          { x: px(vw * 0.72), y: px(vh * 0.66), w: px(vw * 0.22), h: 12, hazard: !isLevel1, hazardState: 'solid', hazardTimer: 0 },
-          { x: px(vw * 0.76), y: px(vh * 0.49), w: px(vw * 0.15), h: 10 }
-        ];
+        const isLevel2 = state.selectedLevel === 2;
+
+        if (isLevel2) {
+          // Level 2: Split platform lanes & additional cleavage plane hazards
+          state.platforms = [
+            { x: 0, y: floorY, w: vw, h: 26, isFloor: true },
+            // Lower split lane
+            { x: px(vw * 0.05), y: px(vh * 0.72), w: px(vw * 0.18), h: 10, hazard: true, hazardState: 'solid', hazardTimer: 0 },
+            { x: px(vw * 0.30), y: px(vh * 0.70), w: px(vw * 0.20), h: 10, hazard: true, hazardState: 'solid', hazardTimer: 0 },
+            { x: px(vw * 0.56), y: px(vh * 0.72), w: px(vw * 0.16), h: 10, hazard: true, hazardState: 'solid', hazardTimer: 0 },
+            // Upper split lane & elevated bell assemblies
+            { x: px(vw * 0.12), y: px(vh * 0.48), w: px(vw * 0.16), h: 10 },
+            { x: px(vw * 0.40), y: px(vh * 0.44), w: px(vw * 0.20), h: 12 },
+            { x: px(vw * 0.72), y: px(vh * 0.46), w: px(vw * 0.18), h: 10 }
+          ];
+        } else {
+          state.platforms = [
+            { x: 0, y: floorY, w: vw, h: 26, isFloor: true },
+            { x: px(vw * 0.06), y: px(vh * 0.68), w: px(vw * 0.22), h: 12, hazard: !isLevel1, hazardState: 'solid', hazardTimer: 0 },
+            { x: px(vw * 0.10), y: px(vh * 0.52), w: px(vw * 0.14), h: 10 },
+            { x: px(vw * 0.36), y: px(vh * 0.62), w: px(vw * 0.28), h: 14 },
+            { x: px(vw * 0.72), y: px(vh * 0.66), w: px(vw * 0.22), h: 12, hazard: !isLevel1, hazardState: 'solid', hazardTimer: 0 },
+            { x: px(vw * 0.76), y: px(vh * 0.49), w: px(vw * 0.15), h: 10 }
+          ];
+        }
 
         state.lavaCracks = [
           [
@@ -351,6 +368,17 @@
             waveTimer: 0
           }
         ];
+        if (isLevel2) {
+          state.gates.push({
+            x: px(vw * 0.78),
+            y: floorY - 46,
+            w: 10,
+            h: 46,
+            open: false,
+            openProgress: 0,
+            waveTimer: 0
+          });
+        }
 
         // 7. Exit Portal past the acoustic gate
         state.portal = {
