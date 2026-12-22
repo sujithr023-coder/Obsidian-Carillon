@@ -68,10 +68,13 @@
           vy: 0,
           width: 10,
           height: 16,
-          speed: 92,
+          maxSpeed: 98,
+          accel: 680,
+          friction: 760,
           jumpForce: 215,
           gravity: 560,
           onGround: false,
+          coyoteTimer: 0,
           facing: 1,
           walkTimer: 0
         }
@@ -280,34 +283,68 @@
         const p = state.player;
         const moveLeft = state.keys['ArrowLeft'] || state.keys['KeyA'];
         const moveRight = state.keys['ArrowRight'] || state.keys['KeyD'];
-        const jumpPressed = state.keys['Space'] || state.keys['ArrowUp'] || state.keys['KeyW'];
+        const jumpHeld = state.keys['Space'] || state.keys['ArrowUp'];
 
-        p.vx = 0;
-        if (moveLeft) {
-          p.vx -= p.speed;
+        // Horizontal acceleration & friction
+        if (moveLeft && !moveRight) {
+          p.vx -= p.accel * dt;
           p.facing = -1;
-        }
-        if (moveRight) {
-          p.vx += p.speed;
+        } else if (moveRight && !moveLeft) {
+          p.vx += p.accel * dt;
           p.facing = 1;
+        } else {
+          const decel = p.friction * dt;
+          if (Math.abs(p.vx) <= decel) {
+            p.vx = 0;
+          } else {
+            p.vx -= Math.sign(p.vx) * decel;
+          }
         }
 
-        if (jumpPressed && p.onGround) {
+        // Clamp horizontal speed
+        if (p.vx > p.maxSpeed) p.vx = p.maxSpeed;
+        if (p.vx < -p.maxSpeed) p.vx = -p.maxSpeed;
+
+        // Coyote time for responsive jumping
+        if (p.onGround) {
+          p.coyoteTimer = 0.08;
+        } else {
+          p.coyoteTimer = Math.max(0, p.coyoteTimer - dt);
+        }
+
+        if (jumpHeld && p.coyoteTimer > 0) {
           p.vy = -p.jumpForce;
           p.onGround = false;
+          p.coyoteTimer = 0;
           playChime(320, 0.08, 'triangle');
         }
 
+        // Variable jump height when releasing jump key early
+        if (!jumpHeld && p.vy < -60) {
+          p.vy *= 0.55;
+        }
+
+        // Gravity
         p.vy += p.gravity * dt;
 
-        // Horizontal movement & screen bounds
+        // Horizontal movement & playable area bounds
         p.x += p.vx * dt;
-        if (p.x < 2) p.x = 2;
-        if (p.x + p.width > state.vw - 2) p.x = state.vw - 2 - p.width;
+        if (p.x < 2) {
+          p.x = 2;
+          p.vx = 0;
+        }
+        if (p.x + p.width > state.vw - 2) {
+          p.x = state.vw - 2 - p.width;
+          p.vx = 0;
+        }
 
-        // Vertical movement & one-way/top platform collisions
+        // Vertical movement & top-surface platform collisions
         const prevBottom = p.y + p.height;
         p.y += p.vy * dt;
+        if (p.y < 2) {
+          p.y = 2;
+          if (p.vy < 0) p.vy = 0;
+        }
         p.onGround = false;
 
         for (const plat of state.platforms) {
@@ -320,8 +357,8 @@
           }
         }
 
-        if (p.vx !== 0 && p.onGround) {
-          p.walkTimer += dt * 10;
+        if (Math.abs(p.vx) > 8 && p.onGround) {
+          p.walkTimer += dt * (Math.abs(p.vx) / 10);
         } else {
           p.walkTimer = 0;
         }
@@ -726,7 +763,7 @@
         const p = state.player;
         const x = px(p.x);
         const y = px(p.y);
-        const step = p.onGround && p.vx !== 0 ? Math.floor(p.walkTimer) % 2 : 0;
+        const step = p.onGround && Math.abs(p.vx) > 8 ? Math.floor(p.walkTimer) % 2 : 0;
 
         ctx.save();
         if (p.facing === -1) {
