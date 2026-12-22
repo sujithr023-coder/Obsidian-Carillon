@@ -37,6 +37,8 @@
     (() => {
       const canvas = document.getElementById('gameCanvas');
       const ctx = canvas.getContext('2d');
+      const lightCanvas = document.createElement('canvas');
+      const lightCtx = lightCanvas.getContext('2d');
 
       const PIXEL_SCALE = 3;
 
@@ -170,7 +172,10 @@
 
         canvas.width = state.vw;
         canvas.height = state.vh;
+        lightCanvas.width = state.vw;
+        lightCanvas.height = state.vh;
         ctx.imageSmoothingEnabled = false;
+        lightCtx.imageSmoothingEnabled = false;
 
         buildQuarryScene();
         resetPlayer();
@@ -956,8 +961,52 @@
           drawGates();
           drawBells();
           drawPlayer();
+          drawSpotlightMask();
           drawPlayingHUD();
         }
+      }
+
+      function drawSpotlightMask() {
+        const { vw, vh, time, player } = state;
+        lightCtx.globalCompositeOperation = 'source-over';
+        lightCtx.clearRect(0, 0, vw, vh);
+        lightCtx.fillStyle = 'rgba(5, 3, 10, 0.74)';
+        lightCtx.fillRect(0, 0, vw, vh);
+
+        // Carve out illuminated areas
+        lightCtx.globalCompositeOperation = 'destination-out';
+
+        // 1. Rotating quarry spotlight cone
+        const originX = vw * 0.5;
+        const originY = 0;
+        const sweepAngle = Math.PI * 0.5 + Math.sin(time * 0.75) * 0.95;
+        const coneHalf = 0.28;
+        const coneLen = Math.hypot(vw, vh);
+
+        const coneGrad = lightCtx.createRadialGradient(originX, originY, 8, originX, originY, coneLen * 0.85);
+        coneGrad.addColorStop(0, 'rgba(255, 255, 255, 1)');
+        coneGrad.addColorStop(0.7, 'rgba(255, 255, 255, 0.85)');
+        coneGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+
+        lightCtx.fillStyle = coneGrad;
+        lightCtx.beginPath();
+        lightCtx.moveTo(originX, originY);
+        lightCtx.arc(originX, originY, coneLen, sweepAngle - coneHalf, sweepAngle + coneHalf);
+        lightCtx.closePath();
+        lightCtx.fill();
+
+        // 2. Subtle player headlamp visibility
+        const pxCenter = player.x + player.width / 2;
+        const pyCenter = player.y + player.height / 2;
+        const lampGrad = lightCtx.createRadialGradient(pxCenter, pyCenter, 4, pxCenter, pyCenter, 36);
+        lampGrad.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+        lampGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        lightCtx.fillStyle = lampGrad;
+        lightCtx.beginPath();
+        lightCtx.arc(pxCenter, pyCenter, 36, 0, Math.PI * 2);
+        lightCtx.fill();
+
+        ctx.drawImage(lightCanvas, 0, 0);
       }
 
       function unlockGates() {
