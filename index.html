@@ -49,7 +49,7 @@
         vh: 0,
         time: 0,
         lastTimestamp: 0,
-        screen: 'menu', // 'menu' | 'levels' | 'instructions' | 'playing'
+        screen: 'menu', // 'menu' | 'levels' | 'instructions' | 'playing' | 'gameover'
         soundEnabled: true,
         selectedLevel: 1,
         mouseX: -1,
@@ -83,7 +83,10 @@
           onGround: false,
           coyoteTimer: 0,
           facing: 1,
-          walkTimer: 0
+          walkTimer: 0,
+          health: 3,
+          maxHealth: 3,
+          invulnTimer: 0
         }
       };
 
@@ -188,6 +191,17 @@
         state.player.vx = 0;
         state.player.vy = 0;
         state.player.onGround = true;
+        state.player.health = state.player.maxHealth;
+        state.player.invulnTimer = 0;
+      }
+
+      function restartLevel() {
+        state.chordInput = [];
+        state.chordFeedback = { type: null, timer: 0 };
+        state.bellParticles = [];
+        buildQuarryScene();
+        resetPlayer();
+        state.screen = 'playing';
       }
 
       function buildQuarryScene() {
@@ -381,6 +395,9 @@
 
         if (state.screen === 'playing') {
           updatePlayer(dt);
+          if (state.player.invulnTimer > 0) {
+            state.player.invulnTimer = Math.max(0, state.player.invulnTimer - dt);
+          }
           if (state.chordFeedback.timer > 0) {
             state.chordFeedback.timer = Math.max(0, state.chordFeedback.timer - dt);
           }
@@ -540,6 +557,32 @@
           p.walkTimer += dt * (Math.abs(p.vx) / 10);
         } else {
           p.walkTimer = 0;
+        }
+
+        // Check lava crack hazard & out-of-bounds fall
+        const floorY = state.vh - 26;
+        if (p.y > state.vh + 4) {
+          damagePlayer(p.maxHealth);
+        } else if (p.onGround && p.y + p.height >= floorY - 1 && p.invulnTimer <= 0) {
+          for (const crack of state.lavaCracks) {
+            const minX = Math.min(...crack.map(pt => pt[0]));
+            const maxX = Math.max(...crack.map(pt => pt[0]));
+            if (p.x + p.width > minX && p.x < maxX && crack[0][1] >= floorY) {
+              damagePlayer(1);
+              p.vy = -120;
+              break;
+            }
+          }
+        }
+      }
+
+      function damagePlayer(amount) {
+        const p = state.player;
+        p.health = Math.max(0, p.health - amount);
+        p.invulnTimer = 1.0;
+        playChime(140, 0.22, 'sawtooth');
+        if (p.health <= 0) {
+          state.screen = 'gameover';
         }
       }
 
@@ -927,6 +970,18 @@
         ctx.fillStyle = '#ffd180';
         ctx.fillText(level.name, 8, 8);
 
+        // Health indicator (3 crystal hearts)
+        for (let i = 0; i < state.player.maxHealth; i++) {
+          const hx = 8 + i * 10;
+          const hy = 20;
+          ctx.fillStyle = i < state.player.health ? '#ff5964' : '#2d2238';
+          ctx.fillRect(hx + 1, hy, 2, 2);
+          ctx.fillRect(hx + 4, hy, 2, 2);
+          ctx.fillRect(hx, hy + 2, 7, 2);
+          ctx.fillRect(hx + 1, hy + 4, 5, 2);
+          ctx.fillRect(hx + 2, hy + 6, 3, 1);
+        }
+
         // Chord HUD (Target & Activated Notes)
         const target = level.chord;
         const slotW = 20;
@@ -1012,6 +1067,57 @@
           drawPlayer();
           drawSpotlightMask();
           drawPlayingHUD();
+        } else if (state.screen === 'gameover') {
+          drawGameOver();
+        }
+      }
+
+      function drawGameOver() {
+        const { vw, vh } = state;
+        ctx.fillStyle = 'rgba(8, 4, 12, 0.82)';
+        ctx.fillRect(0, 0, vw, vh);
+
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = 'bold 14px "Courier New", monospace';
+        ctx.fillStyle = '#ff6b6b';
+        ctx.fillText('EXPLORER FALLEN', px(vw * 0.5), px(vh * 0.34));
+
+        ctx.font = '8px "Courier New", monospace';
+        ctx.fillStyle = '#dcd2ea';
+        ctx.fillText('THE QUARRY SILENCED YOUR CHIME', px(vw * 0.5), px(vh * 0.44));
+
+        const btnW = 116;
+        const btnH = 18;
+        state.buttons = [
+          {
+            id: 'restart_btn',
+            label: 'RESTART LEVEL',
+            x: px(vw * 0.5 - btnW / 2),
+            y: px(vh * 0.54),
+            w: btnW,
+            h: btnH,
+            onClick: () => {
+              playChime(520, 0.14, 'triangle');
+              restartLevel();
+            }
+          },
+          {
+            id: 'gameover_menu',
+            label: 'MAIN MENU',
+            x: px(vw * 0.5 - btnW / 2),
+            y: px(vh * 0.54) + 24,
+            w: btnW,
+            h: btnH,
+            onClick: () => {
+              playChime(400, 0.1, 'sine');
+              state.screen = 'menu';
+            }
+          }
+        ];
+
+        for (const btn of state.buttons) {
+          drawButton(btn);
         }
       }
 
