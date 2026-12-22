@@ -231,10 +231,10 @@
 
         state.platforms = [
           { x: 0, y: floorY, w: vw, h: 26, isFloor: true },
-          { x: px(vw * 0.06), y: px(vh * 0.68), w: px(vw * 0.22), h: 12 },
+          { x: px(vw * 0.06), y: px(vh * 0.68), w: px(vw * 0.22), h: 12, hazard: true, hazardState: 'solid', hazardTimer: 0 },
           { x: px(vw * 0.10), y: px(vh * 0.52), w: px(vw * 0.14), h: 10 },
           { x: px(vw * 0.36), y: px(vh * 0.62), w: px(vw * 0.28), h: 14 },
-          { x: px(vw * 0.72), y: px(vh * 0.66), w: px(vw * 0.22), h: 12 },
+          { x: px(vw * 0.72), y: px(vh * 0.66), w: px(vw * 0.22), h: 12, hazard: true, hazardState: 'solid', hazardTimer: 0 },
           { x: px(vw * 0.76), y: px(vh * 0.49), w: px(vw * 0.15), h: 10 }
         ];
 
@@ -392,6 +392,23 @@
               gate.waveTimer = Math.max(0, gate.waveTimer - dt);
             }
           }
+          for (const plat of state.platforms) {
+            if (!plat.hazard) continue;
+            if (plat.hazardState === 'warning') {
+              plat.hazardTimer -= dt;
+              if (plat.hazardTimer <= 0) {
+                plat.hazardState = 'shattered';
+                plat.hazardTimer = 2.4;
+                playChime(190, 0.14, 'sawtooth');
+              }
+            } else if (plat.hazardState === 'shattered') {
+              plat.hazardTimer -= dt;
+              if (plat.hazardTimer <= 0) {
+                plat.hazardState = 'solid';
+                plat.hazardTimer = 0;
+              }
+            }
+          }
           for (const bell of state.bells) {
             if (bell.ringTimer > 0) {
               bell.ringTimer = Math.max(0, bell.ringTimer - dt);
@@ -502,11 +519,16 @@
         p.onGround = false;
 
         for (const plat of state.platforms) {
+          if (plat.hazard && plat.hazardState === 'shattered') continue;
           if (rectsOverlap(p, plat)) {
             if (p.vy >= 0) {
               p.y = plat.y - p.height;
               p.vy = 0;
               p.onGround = true;
+              if (plat.hazard && plat.hazardState === 'solid') {
+                plat.hazardState = 'warning';
+                plat.hazardTimer = 1.1;
+              }
             } else {
               p.y = plat.y + plat.h;
               p.vy = 0;
@@ -567,18 +589,45 @@
 
       function drawPlatforms() {
         for (const p of state.platforms) {
+          if (p.hazard && p.hazardState === 'shattered') {
+            ctx.strokeStyle = 'rgba(255, 110, 48, 0.25)';
+            ctx.setLineDash([3, 3]);
+            ctx.strokeRect(p.x + 0.5, p.y + 0.5, p.w - 1, p.h - 1);
+            ctx.setLineDash([]);
+            continue;
+          }
+
+          const shakeX = p.hazard && p.hazardState === 'warning'
+            ? Math.round(Math.sin(state.time * 55) * 1)
+            : 0;
+          const pxPos = p.x + shakeX;
+
           ctx.fillStyle = '#14111c';
-          ctx.fillRect(p.x, p.y, p.w, p.h);
+          ctx.fillRect(pxPos, p.y, p.w, p.h);
 
           ctx.fillStyle = '#0b0910';
-          ctx.fillRect(p.x, p.y + p.h - 3, p.w, 3);
+          ctx.fillRect(pxPos, p.y + p.h - 3, p.w, 3);
 
-          ctx.fillStyle = '#362e4a';
-          ctx.fillRect(p.x, p.y, p.w, 2);
+          ctx.fillStyle = p.hazard && p.hazardState === 'warning' ? '#ff6b35' : '#362e4a';
+          ctx.fillRect(pxPos, p.y, p.w, 2);
 
           ctx.fillStyle = '#6c5f8d';
-          for (let gx = p.x + 4; gx < p.x + p.w - 6; gx += 14) {
+          for (let gx = pxPos + 4; gx < pxPos + p.w - 6; gx += 14) {
             ctx.fillRect(gx, p.y, 4, 1);
+          }
+
+          // Glowing cleavage plane cracks
+          if (p.hazard) {
+            const warnPulse = p.hazardState === 'warning'
+              ? 0.65 + Math.sin(state.time * 24) * 0.35
+              : 0.35 + Math.sin(state.time * 3) * 0.15;
+            ctx.strokeStyle = `rgba(255, 120, 40, ${warnPulse})`;
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(pxPos + 6, p.y + 2);
+            ctx.lineTo(pxPos + p.w * 0.45, p.y + p.h * 0.6);
+            ctx.lineTo(pxPos + p.w - 6, p.y + 3);
+            ctx.stroke();
           }
         }
       }
@@ -1293,6 +1342,23 @@
           }
         }
         if (state.screen === 'playing') {
+          for (const plat of state.platforms) {
+            if (!plat.hazard) continue;
+            if (plat.hazardState === 'warning') {
+              plat.hazardTimer -= dt;
+              if (plat.hazardTimer <= 0) {
+                plat.hazardState = 'shattered';
+                plat.hazardTimer = 2.4;
+                playChime(190, 0.14, 'sawtooth');
+              }
+            } else if (plat.hazardState === 'shattered') {
+              plat.hazardTimer -= dt;
+              if (plat.hazardTimer <= 0) {
+                plat.hazardState = 'solid';
+                plat.hazardTimer = 0;
+              }
+            }
+          }
           for (const bell of state.bells) {
             if (pos.x >= bell.x - 4 && pos.x <= bell.x + bell.w + 4 && pos.y >= bell.y - 4 && pos.y <= bell.y + bell.h + 4) {
               strikeBell(bell);
@@ -1315,6 +1381,23 @@
 
       window.addEventListener('keydown', (e) => {
         if (e.code === 'KeyE' && !state.keys['KeyE'] && state.screen === 'playing') {
+          for (const plat of state.platforms) {
+            if (!plat.hazard) continue;
+            if (plat.hazardState === 'warning') {
+              plat.hazardTimer -= dt;
+              if (plat.hazardTimer <= 0) {
+                plat.hazardState = 'shattered';
+                plat.hazardTimer = 2.4;
+                playChime(190, 0.14, 'sawtooth');
+              }
+            } else if (plat.hazardState === 'shattered') {
+              plat.hazardTimer -= dt;
+              if (plat.hazardTimer <= 0) {
+                plat.hazardState = 'solid';
+                plat.hazardTimer = 0;
+              }
+            }
+          }
           for (const bell of state.bells) {
             if (isPlayerNearBell(bell)) {
               strikeBell(bell);
